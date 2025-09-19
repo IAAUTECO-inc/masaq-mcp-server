@@ -1,3 +1,12 @@
+#Masaq MCP Server
+
+a fork of github mcp server, oriented towards UNIX*BSD and GNU/linux, this open source server is intended to be an internal security on the system on which it is installed, while being compatible with open source standards
+
+
+
+
+
+
 # GitHub MCP Server
 
 The GitHub MCP Server connects AI tools directly to GitHub's platform. This gives AI agents, assistants, and chatbots the ability to read repositories and code files, manage issues and PRs, analyze code, and automate workflows. All through natural language interactions.
