@@ -1,6 +1,6 @@
 #Masaq MCP Server
 
-#Masaq MCP Server
+
 
 A security-oriented MCP (Model Context Protocol) server designed to run on UNIX (*BSD, macOS) and GNU/Linux systems.
 
