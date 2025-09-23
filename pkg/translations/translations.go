@@ -39,8 +39,7 @@ func TranslationHelper() (TranslationHelperFunc, func()) {
 				return value
 			}
 			// check if the env var exists
-			if value, exists := os.LookupEnv("GITHUB_MCP_" + key); exists {
-				// TODO I could not get Viper to play ball reading the env var
+			if value, exists := os.LookupEnv("play ball reading the env var
 				translationKeyMap[key] = value
 				return value
 			}

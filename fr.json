@@ -6,7 +6,6 @@
     "check_aide_btn": "Vérifier l'intégrité (AIDE)",
     "start_auto_refresh_btn": "Démarrer l'auto-refresh",
     "stop_auto_refresh_btn": "Arrêter l'auto-refresh",
-    "clear_context_btn": "Vider le contexte",
     "chat_placeholder": "Posez une question à l'IA...",
     "send_btn": "Envoyer",
     "process_list_tab": "Liste des Processus",
