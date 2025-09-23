@@ -119,6 +119,9 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 	if !cfg.ReadOnly {
 		tsg.Add(system.SecurityToolset())
 		tsg.Add(system.SystemToolset())
+		tsg.Add(system.PostgresToolset())
+		tsg.Add(system.LLMToolset())
+		tsg.Add(system.FilesystemToolset())
 	}
 	// Add more toolsets here as they are developed.
 
