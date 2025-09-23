@@ -1,7 +1,5 @@
 # Masaq MCP Server
 
-
-
 A security-oriented MCP (Model Context Protocol) server designed to run on UNIX (*BSD, macOS) and GNU/Linux systems.
 
 This project is a fork of `github/github-mcp-server`, repurposed to provide AI agents with tools for introspection and action on the local system, in a secure framework adhering to Zero Trust and NIS2 principles. It is intended to operate autonomously (offline) and to be controlled by native sandboxing mechanisms (AppArmor, Jails, etc.).
