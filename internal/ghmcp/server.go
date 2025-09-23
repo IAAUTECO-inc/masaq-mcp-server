@@ -118,6 +118,7 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 	tsg := toolsets.NewToolsetGroup(cfg.Translator)
 	if !cfg.ReadOnly {
 		tsg.Add(system.SecurityToolset())
+		tsg.Add(system.SystemToolset())
 	}
 	// Add more toolsets here as they are developed.
 
