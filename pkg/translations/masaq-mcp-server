@@ -1,0 +1,35 @@
+# Profil AppArmor pour le serveur Masaq MCP
+#
+# Pour l'activer :
+# 1. Remplacez /path/to/your/binary par le chemin absolu du binaire.
+# 2. Copiez ce fichier dans /etc/apparmor.d/
+# 3. Exécutez : sudo apparmor_parser -r /etc/apparmor.d/masaq-mcp-server
+
+#include <tunables/global>
+
+profile masaq-mcp-server /path/to/your/binary/masaq-mcp-server {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+  #include <abstractions/postgresql>
+  #include <abstractions/python>
+
+  # Autorise l'exécution du binaire lui-même
+  /path/to/your/binary/masaq-mcp-server rmix,
+
+  # Accès réseau pour écouter les connexions du client et contacter Ollama/Postgres
+  network inet stream,
+  network inet6 stream,
+
+  # Accès en lecture aux informations système (pour gopsutil)
+  /proc/ r,
+  /proc/** r,
+
+  # Accès en lecture aux fichiers de configuration et de logs (à adapter)
+  owner @{HOME}/.config/masaq-mcp-server/config.json r,
+  /var/log/** r,
+
+  # Autorise l'exécution des commandes externes spécifiques aux outils
+  /usr/bin/aide ix,
+  /bin/systemctl ix,
+
+}

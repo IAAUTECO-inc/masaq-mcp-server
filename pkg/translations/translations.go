@@ -39,7 +39,8 @@ func TranslationHelper() (TranslationHelperFunc, func()) {
 				return value
 			}
 			// check if the env var exists
-			if value, exists := os.LookupEnv("play ball reading the env var
+			if value, exists := os.LookupEnv("MASAQ_MCP_" + key); exists {
+				// TODO I could not get Viper to play ball reading the env var
 				translationKeyMap[key] = value
 				return value
 			}
@@ -55,7 +56,7 @@ func TranslationHelper() (TranslationHelperFunc, func()) {
 		}
 }
 
-// DumpTranslationKeyMap writes the translation map to a json file called github-mcp-server-config.json
+// DumpTranslationKeyMap writes the translation map to a json file called masaq-mcp-server-config.json
 func DumpTranslationKeyMap(translationKeyMap map[string]string) error {
 	file, err := os.Create("masaq-mcp-server-config.json")
 	if err != nil {
