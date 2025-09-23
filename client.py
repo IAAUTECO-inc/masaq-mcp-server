@@ -60,12 +60,14 @@ class MainWindow(QMainWindow):
         self.btn_analyze_processes = QPushButton(i18n.get_text("analyze_processes_btn"))
         self.btn_summarize_log = QPushButton(i18n.get_text("summarize_log_btn"))
         self.btn_check_aide = QPushButton(i18n.get_text("check_aide_btn"))
+        self.btn_list_services = QPushButton(i18n.get_text("list_services_btn"))
         self.btn_toggle_auto_refresh = QPushButton(i18n.get_text("start_auto_refresh_btn"))
         self.btn_toggle_auto_refresh.setCheckable(True)
         control_layout.addWidget(self.label)
         control_layout.addWidget(self.btn_analyze_processes)
         control_layout.addWidget(self.btn_summarize_log)
         control_layout.addWidget(self.btn_check_aide)
+        control_layout.addWidget(self.btn_list_services)
         control_layout.addStretch()
         control_layout.addWidget(self.btn_toggle_auto_refresh)
         
@@ -84,6 +86,9 @@ class MainWindow(QMainWindow):
         self.aide_report_view = QTextEdit()
         self.aide_report_view.setReadOnly(True)
         self.aide_report_view.setFontFamily("Courier")
+
+        self.services_table = QTableWidget()
+        self.services_table.setSortingEnabled(True)
 
         # --- Onglet Chat IA ---
         self.ai_chat_widget = QWidget()
@@ -104,6 +109,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.process_table, i18n.get_text("process_list_tab"))
         self.tabs.addTab(self.log_summary_view, i18n.get_text("log_summary_tab"))
         self.tabs.addTab(self.aide_report_view, i18n.get_text("aide_report_tab"))
+        self.tabs.addTab(self.services_table, i18n.get_text("services_tab"))
         self.tabs.addTab(self.ai_chat_widget, i18n.get_text("ai_chat_tab"))
         self.tabs.addTab(self.log_view, i18n.get_text("raw_logs_tab"))
 
@@ -119,6 +125,7 @@ class MainWindow(QMainWindow):
         self.btn_send_chat.clicked.connect(self.run_ai_chat)
         self.ai_chat_input.returnPressed.connect(self.run_ai_chat)
         self.btn_check_aide.clicked.connect(self.run_aide_check_workflow)
+        self.btn_list_services.clicked.connect(self.run_list_services_workflow)
         self.btn_clear_context.clicked.connect(self.clear_ai_chat_context)
 
         # --- Initialisation du client ---
@@ -262,6 +269,16 @@ class MainWindow(QMainWindow):
         # This handler is specific to the AIDE check result
         self.run_task("security_checkAideIntegrity", {}, self.handle_aide_check_result)
 
+    def run_list_services_workflow(self):
+        if not self.client:
+            self.log_message(i18n.get_text("client_not_started_msg"))
+            return
+
+        self.log_message(i18n.get_text("list_services_start_msg"))
+        self.btn_list_services.setEnabled(False)
+        self.tabs.setCurrentWidget(self.services_table)
+        self.run_task("services_listSystemdServices", {}, self.handle_list_services_result)
+
     def clear_ai_chat_context(self):
         """Efface le contexte de conversation de l'IA."""
         self.last_workflow_context = None
@@ -351,6 +368,18 @@ class MainWindow(QMainWindow):
         self.aide_report_view.append(aide_report)
         self.btn_check_aide.setEnabled(True)
 
+    def handle_list_services_result(self, tool_name, result_json):
+        self.log_view.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
+        result_data = json.loads(result_json)
+        services_list_json = result_data['content'][0]['text']
+        
+        self.log_message(i18n.get_text("services_list_received_msg"))
+        self.update_services_table(services_list_json)
+        
+        self.last_workflow_context = services_list_json
+        self.log_message(i18n.get_text("context_set_msg"))
+        self.btn_list_services.setEnabled(True)
+
     def update_process_table(self, processes_json_str):
         try:
             processes = json.loads(processes_json_str)
@@ -374,6 +403,28 @@ class MainWindow(QMainWindow):
         self.process_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.process_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch) # La colonne 'Cmdline' prend l'espace restant
 
+    def update_services_table(self, services_json_str):
+        try:
+            services = json.loads(services_json_str)
+        except json.JSONDecodeError:
+            self.display_error(i18n.get_text("decode_services_list_error_msg"))
+            return
+
+        headers = ["Unit", "Load", "Active", "Sub", "Description"]
+        self.services_table.setColumnCount(len(headers))
+        self.services_table.setHorizontalHeaderLabels(headers)
+        self.services_table.setRowCount(len(services))
+
+        for row, service in enumerate(services):
+            self.services_table.setItem(row, 0, QTableWidgetItem(service.get("unit", "")))
+            self.services_table.setItem(row, 1, QTableWidgetItem(service.get("load", "")))
+            self.services_table.setItem(row, 2, QTableWidgetItem(service.get("active", "")))
+            self.services_table.setItem(row, 3, QTableWidgetItem(service.get("sub", "")))
+            self.services_table.setItem(row, 4, QTableWidgetItem(service.get("description", "")))
+        
+        self.services_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.services_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+
     def run_task(self, tool_name, args, result_handler):
         self.worker_thread = QThread()
         self.worker = Worker(self.client, tool_name, args)
@@ -394,6 +445,7 @@ class MainWindow(QMainWindow):
         self.btn_summarize_log.setEnabled(True)
         self.btn_send_chat.setEnabled(True)
         self.btn_check_aide.setEnabled(True)
+        self.btn_list_services.setEnabled(True)
         self.btn_clear_context.setEnabled(True)
         # Also stop the timer on error to avoid repeated failures
         if self.process_refresh_timer.isActive():
