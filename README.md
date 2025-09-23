@@ -1,6 +1,54 @@
 #Masaq MCP Server
 
-a fork of github mcp server, oriented towards UNIX*BSD and GNU/linux, this open source server is intended to be an internal security on the system on which it is installed, while being compatible with open source standards
+
+
+A security-oriented MCP (Model Context Protocol) server designed to run on UNIX (*BSD, macOS) and GNU/Linux systems.
+
+This project is a fork of `github/github-mcp-server`, repurposed to provide AI agents with tools for introspection and action on the local system, in a secure framework adhering to Zero Trust and NIS2 principles. It is intended to operate autonomously (offline) and to be controlled by native sandboxing mechanisms (AppArmor, Jails, etc.).
+
+## Goals
+
+- **Security by design**: Provide a secure gateway for AI actions on a system, with strong authentication, role-based access control (RBAC), and full audit logging.
+- **UNIX compatibility**: Ensure native operation on Linux and BSD systems using the security mechanisms specific to each OS.
+- **Autonomy**: Operate without an internet connection, relying on local resources (including small LLMs for command parsing).
+- **Extensibility**: Allow the easy addition of new tools to interact with system services (e.g., PostgreSQL, systemd services, etc.).
+
+## Use Cases
+
+- **AI-Assisted Security Analysis**: Allow a SOC analyst to use an AI agent to launch scans, verify configurations, or analyze logs via the MCP server, without directly exposing target systems.
+- **Secure Automation**: A developer can script maintenance or deployment tasks via a Python MCP client, with each action validated, logged, and contained in a sandbox.
+- **System Monitoring**: Provide an interface (CLI or GUI) for administrators to monitor system status and actions performed via the MCP server.
+
+----
+---
+
+## Installation and Launch
+
+*(Instructions to come for compiling and launching with security configurations.)*
+
+### Prerequisites
+
+1.Go 1.21+
+2. Docker (recommended for a consistent environment)
+3. On Linux, the `apparmor-utils` tools. On FreeBSD, a pre-configured `jail`.
+
+### Build from source
+
+If you don't have Docker, you can use `go build` to build the binary in the
+`cmd/github-mcp-server` directory, and use the `github-mcp-server stdio` command with the `GITHUB_PERSONAL_ACCESS_TOKEN` environment variable set to your token. To specify the output location of the build, use the `-o` flag. You should configure your server to use the built executable as its `command`. For example:
+
+```JSON
+{ 
+"servers": { 
+"masaq": { 
+"command": "/path/to/masaq-mcp-server", 
+"args": ["stdio"], 
+"env": { 
+"MASAQ_AUTH_TOKEN": "<YOUR_TOKEN>" 
+} 
+} 
+}
+}
 
 
 
