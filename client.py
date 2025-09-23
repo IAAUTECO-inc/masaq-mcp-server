@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QTextEdit, QStatusBar, QLabel, QTableWidget, QTableWidgetItem,
     QHeaderView, QTabWidget, QFileDialog
 )
-from PyQt6.QtCore import QThread, QObject, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QThread, QObject, pyqtSignal, pyqtSlot, QTimer
 
 # Importe notre client depuis le fichier dédié
 from mcp_client import MCPClient, MCPError
@@ -52,12 +52,15 @@ class MainWindow(QMainWindow):
         control_widget = QWidget()
         control_layout = QHBoxLayout(control_widget)
         self.label = QLabel("Workflows disponibles :")
-        self.btn_analyze_processes = QPushButton("Analyser les processus système via IA")
+        self.btn_analyze_processes = QPushButton("Analyser les processus (Manuel)")
         self.btn_summarize_log = QPushButton("Résumer un fichier de log via IA")
+        self.btn_toggle_auto_refresh = QPushButton("Démarrer l'auto-refresh")
+        self.btn_toggle_auto_refresh.setCheckable(True)
         control_layout.addWidget(self.label)
         control_layout.addWidget(self.btn_analyze_processes)
         control_layout.addWidget(self.btn_summarize_log)
         control_layout.addStretch()
+        control_layout.addWidget(self.btn_toggle_auto_refresh)
         
         # --- Zone d'affichage (onglets) ---
         self.tabs = QTabWidget()
@@ -81,12 +84,19 @@ class MainWindow(QMainWindow):
         self.setStatusBar(QStatusBar(self))
 
         # --- Connexions ---
-        self.btn_analyze_processes.clicked.connect(self.run_process_analysis_workflow)
+        self.btn_analyze_processes.clicked.connect(self.run_manual_process_analysis)
         self.btn_summarize_log.clicked.connect(self.run_log_summary_workflow)
+        self.btn_toggle_auto_refresh.toggled.connect(self.toggle_process_auto_refresh)
 
         # --- Initialisation du client ---
         self.client = None
         self.worker_thread = None
+
+        # --- Timer for auto-refresh ---
+        self.process_refresh_timer = QTimer(self)
+        self.process_refresh_timer.setInterval(10000)  # 10 seconds
+        self.process_refresh_timer.timeout.connect(self.run_auto_process_refresh)
+
         self.start_mcp_client()
 
     def start_mcp_client(self):
@@ -119,16 +129,27 @@ class MainWindow(QMainWindow):
         self.log_view.append(f"[{time.strftime('%H:%M:%S')}] {message}")
         self.statusBar().showMessage(message, 5000)
 
-    def run_process_analysis_workflow(self):
+    def run_manual_process_analysis(self):
         if not self.client:
             self.log_message("Client MCP non démarré. Tentative de redémarrage...")
             if not self.start_mcp_client():
                 return
 
-        self.log_message("Démarrage du workflow 'Analyse des processus'...")
+        self.log_message("Démarrage du workflow 'Analyse des processus' (manuel)...")
         self.btn_analyze_processes.setEnabled(False)
         self.tabs.setCurrentWidget(self.process_table) # Afficher l'onglet des processus
-        self.run_task("system_listProcesses", {}, self.handle_process_analysis_result)
+        self.run_task("system_listProcesses", {}, self.handle_manual_process_result)
+
+    def run_auto_process_refresh(self):
+        if not self.client:
+            self.log_message("Client MCP non démarré. Tentative de redémarrage...")
+            if not self.start_mcp_client():
+                return
+
+        self.log_message("Auto-refresh des processus...")
+        self.tabs.setCurrentWidget(self.process_table)
+        # Use a separate handler for auto-refresh to avoid triggering the LLM
+        self.run_task("system_listProcesses", {}, self.handle_auto_process_result)
 
     def run_log_summary_workflow(self):
         if not self.client:
@@ -154,25 +175,42 @@ class MainWindow(QMainWindow):
         
         self.run_task("filesystem_readLogTail", {"path": file_path, "lines": 50}, self.handle_log_summary_result)
 
-    def handle_process_analysis_result(self, tool_name, result_json):
+    def toggle_process_auto_refresh(self, checked):
+        if checked:
+            self.process_refresh_timer.start()
+            self.btn_toggle_auto_refresh.setText("Arrêter l'auto-refresh")
+            self.log_message("Auto-refresh des processus démarré (toutes les 10s).")
+            self.run_auto_process_refresh()  # Run once immediately
+        else:
+            self.process_refresh_timer.stop()
+            self.btn_toggle_auto_refresh.setText("Démarrer l'auto-refresh")
+            self.log_message("Auto-refresh des processus arrêté.")
+
+    def handle_manual_process_result(self, tool_name, result_json):
         self.log_view.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
+        result_data = json.loads(result_json)
+        content = result_data['content'][0]['text']
         
         if tool_name == "system_listProcesses":
             self.log_message("Liste des processus reçue. Mise à jour du tableau...")
-            result_data = json.loads(result_json)
-            processes_list_json = result_data['content'][0]['text']
-            self.update_process_table(processes_list_json)
+            self.update_process_table(content)
             
             self.log_message("Envoi de la liste au LLM pour analyse...")
             analysis_task = "From the following JSON list of processes, identify the process (by name and PID) that uses the most CPU. Respond with only the name and PID."
-            self.run_task("llm_analyzeText", {"text": processes_list_json, "task": analysis_task}, self.handle_process_analysis_result)
+            self.run_task("llm_analyzeText", {"text": content, "task": analysis_task}, self.handle_manual_process_result)
 
         elif tool_name == "llm_analyzeText":
             self.log_message("Analyse du LLM reçue.")
-            result_data = json.loads(result_json)
-            llm_response = result_data['content'][0]['text']
-            self.log_message(f"IA a identifié : {llm_response}")
+            self.log_message(f"IA a identifié : {content}")
             self.btn_analyze_processes.setEnabled(True)
+
+    def handle_auto_process_result(self, tool_name, result_json):
+        # This handler only updates the table and does not trigger the LLM
+        if tool_name == "system_listProcesses":
+            self.log_message("Liste des processus (auto) reçue.")
+            result_data = json.loads(result_json)
+            processes_list_json = result_data['content'][0]['text']
+            self.update_process_table(processes_list_json)
 
     def handle_log_summary_result(self, tool_name, result_json):
         self.log_view.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
@@ -235,6 +273,9 @@ class MainWindow(QMainWindow):
         self.log_message(f"ERREUR: La tâche a échoué : {error_message}")
         self.btn_analyze_processes.setEnabled(True)
         self.btn_summarize_log.setEnabled(True)
+        # Also stop the timer on error to avoid repeated failures
+        if self.process_refresh_timer.isActive():
+            self.btn_toggle_auto_refresh.setChecked(False)
 
     def closeEvent(self, event):
         if self.client:
