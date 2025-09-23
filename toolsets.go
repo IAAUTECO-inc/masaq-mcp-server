@@ -2,6 +2,7 @@ package system
 
 import (
 	"github.com/github/github-mcp-server/pkg/toolsets"
+	"github.com/github/github-mcp-server/pkg/translations"
 )
 
 // DefaultTools is the list of default system toolsets enabled on startup.
@@ -20,9 +21,10 @@ func AllToolsets() map[string]*toolsets.Toolset {
 
 // SecurityToolset returns a toolset with security-related tools.
 func SecurityToolset() *toolsets.Toolset {
+	t, _ := translations.TranslationHelper()
 	return &toolsets.Toolset{
-		Name: "security",
-		Description: "Tools for interacting with system security features (e.g., AppArmor).",
+		Name:        "security",
+		Description: t("TOOLSET_SECURITY_DESCRIPTION", "Tools for interacting with system security features (e.g., AppArmor)."),
 		Tools: []toolsets.ToolFactory{
 			GetAppArmorStatus,
 		},
@@ -31,9 +33,10 @@ func SecurityToolset() *toolsets.Toolset {
 
 // FilesystemToolset returns a toolset for interacting with the local filesystem.
 func FilesystemToolset() *toolsets.Toolset {
+	t, _ := translations.TranslationHelper()
 	return &toolsets.Toolset{
 		Name:        "filesystem",
-		Description: "Tools for interacting with the local filesystem in a secure way.",
+		Description: t("TOOLSET_FILESYSTEM_DESCRIPTION", "Tools for interacting with the local filesystem in a secure way."),
 		Tools: []toolsets.ToolFactory{
 			ReadLogTail,
 		},
@@ -42,9 +45,10 @@ func FilesystemToolset() *toolsets.Toolset {
 
 // SystemToolset returns a toolset with general system introspection tools.
 func SystemToolset() *toolsets.Toolset {
+	t, _ := translations.TranslationHelper()
 	return &toolsets.Toolset{
 		Name:        "system",
-		Description: "Tools for general system introspection (e.g., services, processes).",
+		Description: t("TOOLSET_SYSTEM_DESCRIPTION", "Tools for general system introspection (e.g., services, processes)."),
 		Tools: []toolsets.ToolFactory{
 			ListActiveSystemdServices,
 			ListProcesses,
@@ -54,9 +58,10 @@ func SystemToolset() *toolsets.Toolset {
 
 // PostgresToolset returns a toolset for interacting with PostgreSQL databases.
 func PostgresToolset() *toolsets.Toolset {
+	t, _ := translations.TranslationHelper()
 	return &toolsets.Toolset{
 		Name:        "postgres",
-		Description: "Tools for executing read-only queries on a PostgreSQL database.",
+		Description: t("TOOLSET_POSTGRES_DESCRIPTION", "Tools for executing read-only queries on a PostgreSQL database."),
 		Tools: []toolsets.ToolFactory{
 			ExecutePostgresQuery,
 		},
@@ -65,9 +70,10 @@ func PostgresToolset() *toolsets.Toolset {
 
 // LLMToolset returns a toolset for interacting with a local LLM.
 func LLMToolset() *toolsets.Toolset {
+	t, _ := translations.TranslationHelper()
 	return &toolsets.Toolset{
 		Name:        "llm",
-		Description: "Tools for interacting with a local Large Language Model.",
+		Description: t("TOOLSET_LLM_DESCRIPTION", "Tools for interacting with a local Large Language Model."),
 		Tools: []toolsets.ToolFactory{
 			AnalyzeTextWithLLM,
 		},

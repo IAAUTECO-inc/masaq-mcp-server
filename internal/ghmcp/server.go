@@ -95,9 +95,31 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 			agent:     userAgent,
 		}
 	}
+	
+	authHook := func(_ context.Context, _ any, message *mcp.InitializeRequest) {
+		// If the server doesn't expect a token, do nothing.
+		if cfg.Token == "" {
+			slog.Warn("Server running without an authentication token. This is insecure and should only be used for debugging.")
+			return
+		}
 
+		var clientToken string
+		if opts, ok := message.Params.InitializationOptions.(map[string]interface{}); ok {
+			if token, ok := opts["authToken"].(string); ok {
+				clientToken = token
+			}
+		}
+
+		if clientToken != cfg.Token {
+			// This is a critical security failure. We will panic to ensure the server process terminates immediately.
+			log.Panic("FATAL: Client authentication failed. Invalid token.")
+		}
+
+		slog.Info("Client authenticated successfully.")
+	}
+	
 	hooks := &server.Hooks{
-		OnBeforeInitialize: []server.OnBeforeInitializeFunc{beforeInit},
+		OnBeforeInitialize: []server.OnBeforeInitializeFunc{beforeInit, authHook},
 		OnBeforeAny: []server.BeforeAnyHookFunc{
 			func(ctx context.Context, _ any, _ mcp.MCPMethod, _ any) {
 				// Ensure the context is cleared of any previous errors
@@ -190,6 +212,11 @@ func RunStdioServer(cfg StdioServerConfig) error {
 	// Create app context
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// The server must be started with an auth token for security.
+	if cfg.Token == "" {
+		return fmt.Errorf("server security error: auth token is missing. The server must be started with the MASAQ_AUTH_TOKEN environment variable set")
+	}
 
 	t, dumpTranslations := translations.TranslationHelper()
 

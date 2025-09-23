@@ -3,16 +3,21 @@ import sys
 import json
 import os
 import subprocess
+import secrets
 import time
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QTextEdit, QStatusBar, QLabel, QTableWidget, QTableWidgetItem,
-    QHeaderView, QTabWidget, QFileDialog
+    QHeaderView, QTabWidget, QFileDialog, QLineEdit
 )
 from PyQt6.QtCore import QThread, QObject, pyqtSignal, pyqtSlot, QTimer
 
 # Importe notre client depuis le fichier dédié
 from mcp_client import MCPClient, MCPError
+# Importe notre système de traduction
+import i18n
+
+i18n.load_language(os.getenv("MASAQ_LANG", "fr"))
 
 # Le Worker exécute une tâche dans un thread séparé pour ne pas bloquer l'interface
 class Worker(QObject):
@@ -40,7 +45,7 @@ class Worker(QObject):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Masaq MCP Client")
+        self.setWindowTitle(i18n.get_text("window_title"))
         self.setGeometry(100, 100, 900, 700)
 
         # --- Widgets principaux ---
@@ -51,10 +56,10 @@ class MainWindow(QMainWindow):
         # --- Zone de contrôle (haut) ---
         control_widget = QWidget()
         control_layout = QHBoxLayout(control_widget)
-        self.label = QLabel("Workflows disponibles :")
-        self.btn_analyze_processes = QPushButton("Analyser les processus (Manuel)")
-        self.btn_summarize_log = QPushButton("Résumer un fichier de log via IA")
-        self.btn_toggle_auto_refresh = QPushButton("Démarrer l'auto-refresh")
+        self.label = QLabel(i18n.get_text("workflows_label"))
+        self.btn_analyze_processes = QPushButton(i18n.get_text("analyze_processes_btn"))
+        self.btn_summarize_log = QPushButton(i18n.get_text("summarize_log_btn"))
+        self.btn_toggle_auto_refresh = QPushButton(i18n.get_text("start_auto_refresh_btn"))
         self.btn_toggle_auto_refresh.setCheckable(True)
         control_layout.addWidget(self.label)
         control_layout.addWidget(self.btn_analyze_processes)
@@ -74,9 +79,26 @@ class MainWindow(QMainWindow):
         self.log_summary_view = QTextEdit()
         self.log_summary_view.setReadOnly(True)
 
-        self.tabs.addTab(self.process_table, "Liste des Processus")
-        self.tabs.addTab(self.log_summary_view, "Résumé de Log")
-        self.tabs.addTab(self.log_view, "Logs & Résultats Bruts")
+        # --- Onglet Chat IA ---
+        self.ai_chat_widget = QWidget()
+        ai_chat_layout = QVBoxLayout(self.ai_chat_widget)
+        self.ai_chat_history = QTextEdit()
+        self.ai_chat_history.setReadOnly(True)
+        ai_chat_input_layout = QHBoxLayout()
+        self.ai_chat_input = QLineEdit()
+        self.ai_chat_input.setPlaceholderText(i18n.get_text("chat_placeholder"))
+        self.btn_send_chat = QPushButton(i18n.get_text("send_btn"))
+        self.btn_clear_context = QPushButton(i18n.get_text("clear_context_btn"))
+        ai_chat_input_layout.addWidget(self.ai_chat_input)
+        ai_chat_input_layout.addWidget(self.btn_send_chat)
+        ai_chat_input_layout.addWidget(self.btn_clear_context)
+        ai_chat_layout.addWidget(self.ai_chat_history)
+        ai_chat_layout.addLayout(ai_chat_input_layout)
+
+        self.tabs.addTab(self.process_table, i18n.get_text("process_list_tab"))
+        self.tabs.addTab(self.log_summary_view, i18n.get_text("log_summary_tab"))
+        self.tabs.addTab(self.ai_chat_widget, i18n.get_text("ai_chat_tab"))
+        self.tabs.addTab(self.log_view, i18n.get_text("raw_logs_tab"))
 
         self.main_layout.addWidget(control_widget)
         self.main_layout.addWidget(self.tabs)
@@ -87,9 +109,14 @@ class MainWindow(QMainWindow):
         self.btn_analyze_processes.clicked.connect(self.run_manual_process_analysis)
         self.btn_summarize_log.clicked.connect(self.run_log_summary_workflow)
         self.btn_toggle_auto_refresh.toggled.connect(self.toggle_process_auto_refresh)
+        self.btn_send_chat.clicked.connect(self.run_ai_chat)
+        self.ai_chat_input.returnPressed.connect(self.run_ai_chat)
+        self.btn_clear_context.clicked.connect(self.clear_ai_chat_context)
 
         # --- Initialisation du client ---
         self.client = None
+        self.session_token = None
+        self.last_workflow_context = None
         self.worker_thread = None
 
         # --- Timer for auto-refresh ---
@@ -103,7 +130,7 @@ class MainWindow(QMainWindow):
         if self.client: return True
         
         server_binary = "./masaq-mcp-server"
-        self.log_message("Compilation du serveur Go...")
+        self.log_message(i18n.get_text("compiling_server_msg"))
         QApplication.processEvents()
 
         build_proc = subprocess.run(
@@ -111,22 +138,25 @@ class MainWindow(QMainWindow):
             capture_output=True, text=True
         )
         if build_proc.returncode != 0:
-            self.log_message(f"ERREUR: La compilation du serveur a échoué.\n{build_proc.stderr}")
+            self.log_message(i18n.get_text("compilation_failed_msg", build_proc.stderr))
             return False
         
-        self.log_message("Serveur compilé. Démarrage du client MCP...")
+        self.log_message(i18n.get_text("server_compiled_msg"))
         try:
-            self.client = MCPClient(server_binary)
+            # Generate a secure token for this session
+            self.session_token = secrets.token_hex(32)
+
+            self.client = MCPClient(server_binary, auth_token=self.session_token)
             server_info = self.client.initialize()
-            self.log_message(f"Client initialisé. Serveur : {server_info['serverInfo']['name']} v{server_info['serverInfo']['version']}")
+            self.log_message(i18n.get_text("client_initialized_msg", server_info['serverInfo']['name'], server_info['serverInfo']['version']))
             return True
         except Exception as e:
-            self.log_message(f"ERREUR: Impossible de démarrer le client : {e}")
+            self.log_message(i18n.get_text("client_start_failed_msg", e))
             self.client = None
             return False
 
     def log_message(self, message):
-        self.log_view.append(f"[{time.strftime('%H:%M:%S')}] {message}")
+        self.log_view.append(i18n.get_text("log_message_with_time", time.strftime('%H:%M:%S'), message))
         self.statusBar().showMessage(message, 5000)
 
     def run_manual_process_analysis(self):
@@ -135,7 +165,7 @@ class MainWindow(QMainWindow):
             if not self.start_mcp_client():
                 return
 
-        self.log_message("Démarrage du workflow 'Analyse des processus' (manuel)...")
+        self.log_message(i18n.get_text("manual_process_analysis_start_msg"))
         self.btn_analyze_processes.setEnabled(False)
         self.tabs.setCurrentWidget(self.process_table) # Afficher l'onglet des processus
         self.run_task("system_listProcesses", {}, self.handle_manual_process_result)
@@ -146,7 +176,7 @@ class MainWindow(QMainWindow):
             if not self.start_mcp_client():
                 return
 
-        self.log_message("Auto-refresh des processus...")
+        self.log_message(i18n.get_text("auto_process_refresh_start_msg"))
         self.tabs.setCurrentWidget(self.process_table)
         # Use a separate handler for auto-refresh to avoid triggering the LLM
         self.run_task("system_listProcesses", {}, self.handle_auto_process_result)
@@ -158,13 +188,13 @@ class MainWindow(QMainWindow):
                 return
 
         # Use QFileDialog for a better user experience
-        file_path, _ = QFileDialog.getOpenFileName(self, "Sélectionner un fichier de log", "", "Log Files (*.log);;All Files (*)")
+        file_path, _ = QFileDialog.getOpenFileName(self, i18n.get_text("select_log_file_title"), "", i18n.get_text("log_files_filter"))
         
         if not file_path:
-            self.log_message("Opération annulée par l'utilisateur.")
+            self.log_message(i18n.get_text("operation_cancelled_msg"))
             return
 
-        self.log_message(f"Démarrage du workflow 'Résumé de log' pour {file_path}...")
+        self.log_message(i18n.get_text("log_summary_start_msg", file_path))
         self.btn_summarize_log.setEnabled(False)
         self.tabs.setCurrentWidget(self.log_summary_view)
         self.log_summary_view.clear()
@@ -175,16 +205,46 @@ class MainWindow(QMainWindow):
         
         self.run_task("filesystem_readLogTail", {"path": file_path, "lines": 50}, self.handle_log_summary_result)
 
+    def run_ai_chat(self):
+        if not self.client:
+            self.log_message(i18n.get_text("client_not_started_msg"))
+            return
+
+        user_text = self.ai_chat_input.text().strip()
+        if not user_text:
+            return
+
+        self.log_message(i18n.get_text("ai_chat_question_msg", user_text))
+        self.ai_chat_history.append(i18n.get_text("you_chat_prefix", user_text))
+        self.ai_chat_input.clear()
+        self.btn_send_chat.setEnabled(False)
+        self.btn_clear_context.setEnabled(False)
+        self.tabs.setCurrentWidget(self.ai_chat_widget)
+
+        final_task = user_text
+        if self.last_workflow_context:
+            self.log_message(i18n.get_text("using_context_msg"))
+            final_task = i18n.get_text("context_prompt_template", self.last_workflow_context, user_text)
+
+        # We use the 'task' parameter for the user's question.
+        self.run_task("llm_analyzeText", {"text": "", "task": final_task}, self.handle_ai_chat_result)
+
+    def clear_ai_chat_context(self):
+        """Efface le contexte de conversation de l'IA."""
+        self.last_workflow_context = None
+        self.log_message(i18n.get_text("context_cleared_msg"))
+        self.ai_chat_history.append(f"<i>{i18n.get_text('context_cleared_msg')}</i>")
+
     def toggle_process_auto_refresh(self, checked):
         if checked:
             self.process_refresh_timer.start()
-            self.btn_toggle_auto_refresh.setText("Arrêter l'auto-refresh")
-            self.log_message("Auto-refresh des processus démarré (toutes les 10s).")
+            self.btn_toggle_auto_refresh.setText(i18n.get_text("stop_auto_refresh_btn"))
+            self.log_message(i18n.get_text("auto_refresh_started_msg"))
             self.run_auto_process_refresh()  # Run once immediately
         else:
             self.process_refresh_timer.stop()
-            self.btn_toggle_auto_refresh.setText("Démarrer l'auto-refresh")
-            self.log_message("Auto-refresh des processus arrêté.")
+            self.btn_toggle_auto_refresh.setText(i18n.get_text("start_auto_refresh_btn"))
+            self.log_message(i18n.get_text("auto_refresh_stopped_msg"))
 
     def handle_manual_process_result(self, tool_name, result_json):
         self.log_view.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
@@ -192,22 +252,24 @@ class MainWindow(QMainWindow):
         content = result_data['content'][0]['text']
         
         if tool_name == "system_listProcesses":
-            self.log_message("Liste des processus reçue. Mise à jour du tableau...")
+            self.log_message(i18n.get_text("process_list_received_msg"))
             self.update_process_table(content)
             
-            self.log_message("Envoi de la liste au LLM pour analyse...")
+            self.log_message(i18n.get_text("sending_to_llm_msg"))
             analysis_task = "From the following JSON list of processes, identify the process (by name and PID) that uses the most CPU. Respond with only the name and PID."
             self.run_task("llm_analyzeText", {"text": content, "task": analysis_task}, self.handle_manual_process_result)
 
         elif tool_name == "llm_analyzeText":
-            self.log_message("Analyse du LLM reçue.")
-            self.log_message(f"IA a identifié : {content}")
+            self.log_message(i18n.get_text("llm_analysis_received_msg"))
+            self.log_message(i18n.get_text("llm_identified_msg", content))
+            self.last_workflow_context = content
+            self.log_message(i18n.get_text("context_set_msg"))
             self.btn_analyze_processes.setEnabled(True)
 
     def handle_auto_process_result(self, tool_name, result_json):
         # This handler only updates the table and does not trigger the LLM
         if tool_name == "system_listProcesses":
-            self.log_message("Liste des processus (auto) reçue.")
+            self.log_message(i18n.get_text("auto_process_list_received_msg"))
             result_data = json.loads(result_json)
             processes_list_json = result_data['content'][0]['text']
             self.update_process_table(processes_list_json)
@@ -218,25 +280,37 @@ class MainWindow(QMainWindow):
         content = result_data['content'][0]['text']
 
         if tool_name == "filesystem_readLogTail":
-            self.log_message("Contenu du log récupéré. Envoi au LLM pour résumé...")
-            self.log_summary_view.append("--- Extrait du Log ---\n")
+            self.log_message(i18n.get_text("log_content_received_msg"))
+            self.log_summary_view.append(i18n.get_text("log_extract_header"))
             self.log_summary_view.append(content)
-            self.log_summary_view.append("\n" + "="*20 + "\n")
+            self.log_summary_view.append(i18n.get_text("log_summary_separator"))
 
             summarization_task = "Summarize the following log entries in one or two sentences, focusing on the most critical events."
             self.run_task("llm_analyzeText", {"text": content, "task": summarization_task}, self.handle_log_summary_result)
 
         elif tool_name == "llm_analyzeText":
-            self.log_message("Résumé du LLM reçu.")
-            self.log_summary_view.append("--- Résumé par l'IA ---\n")
+            self.log_message(i18n.get_text("llm_summary_received_msg"))
+            self.log_summary_view.append(i18n.get_text("ai_summary_header"))
             self.log_summary_view.append(content)
+            self.last_workflow_context = content
+            self.log_message(i18n.get_text("context_set_msg"))
             self.btn_summarize_log.setEnabled(True)
+
+    def handle_ai_chat_result(self, tool_name, result_json):
+        self.log_view.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
+        result_data = json.loads(result_json)
+        llm_response = result_data['content'][0]['text']
+
+        self.log_message(i18n.get_text("llm_response_received_msg"))
+        self.ai_chat_history.append(i18n.get_text("ai_chat_prefix", llm_response))
+        self.btn_send_chat.setEnabled(True)
+        self.btn_clear_context.setEnabled(True)
 
     def update_process_table(self, processes_json_str):
         try:
             processes = json.loads(processes_json_str)
         except json.JSONDecodeError:
-            self.display_error("Impossible de décoder la liste des processus.")
+            self.display_error(i18n.get_text("decode_process_list_error_msg"))
             return
 
         headers = ["PID", "Name", "Username", "CPU %", "Memory %", "Command Line"]
@@ -270,9 +344,11 @@ class MainWindow(QMainWindow):
         self.worker_thread.start()
 
     def display_error(self, error_message):
-        self.log_message(f"ERREUR: La tâche a échoué : {error_message}")
+        self.log_message(i18n.get_text("task_failed_msg", error_message))
         self.btn_analyze_processes.setEnabled(True)
         self.btn_summarize_log.setEnabled(True)
+        self.btn_send_chat.setEnabled(True)
+        self.btn_clear_context.setEnabled(True)
         # Also stop the timer on error to avoid repeated failures
         if self.process_refresh_timer.isActive():
             self.btn_toggle_auto_refresh.setChecked(False)
