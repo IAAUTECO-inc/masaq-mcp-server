@@ -124,6 +124,7 @@ class MainWindow(QMainWindow):
         # --- Initialisation du client ---
         self.client = None
         self.session_token = None
+        self.ai_conversation_history = []
         self.last_workflow_context = None
         self.worker_thread = None
 
@@ -229,10 +230,20 @@ class MainWindow(QMainWindow):
         self.btn_clear_context.setEnabled(False)
         self.tabs.setCurrentWidget(self.ai_chat_widget)
 
-        final_task = user_text
+        # --- Construction du prompt avec contexte et historique ---
+        prompt_parts = []
         if self.last_workflow_context:
             self.log_message(i18n.get_text("using_context_msg"))
-            final_task = i18n.get_text("context_prompt_template", self.last_workflow_context, user_text)
+            prompt_parts.append(i18n.get_text("context_header", self.last_workflow_context))
+
+        if self.ai_conversation_history:
+            history_str = "\n".join([f"{msg['role']}: {msg['content']}" for msg in self.ai_conversation_history])
+            prompt_parts.append(i18n.get_text("history_header", history_str))
+
+        prompt_parts.append(i18n.get_text("question_header", user_text))
+        final_task = "\n\n".join(prompt_parts)
+        
+        self.ai_conversation_history.append({"role": "user", "content": user_text})
 
         # We use the 'task' parameter for the user's question.
         self.run_task("llm_analyzeText", {"text": "", "task": final_task}, self.handle_ai_chat_result)
@@ -254,6 +265,7 @@ class MainWindow(QMainWindow):
     def clear_ai_chat_context(self):
         """Efface le contexte de conversation de l'IA."""
         self.last_workflow_context = None
+        self.ai_conversation_history = []
         self.log_message(i18n.get_text("context_cleared_msg"))
         self.ai_chat_history.append(f"<i>{i18n.get_text('context_cleared_msg')}</i>")
 
@@ -324,6 +336,7 @@ class MainWindow(QMainWindow):
         llm_response = result_data['content'][0]['text']
 
         self.log_message(i18n.get_text("llm_response_received_msg"))
+        self.ai_conversation_history.append({"role": "assistant", "content": llm_response})
         self.ai_chat_history.append(i18n.get_text("ai_chat_prefix", llm_response))
         self.btn_send_chat.setEnabled(True)
         self.btn_clear_context.setEnabled(True)

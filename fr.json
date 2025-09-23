@@ -52,5 +52,8 @@
     "decode_process_list_error_msg": "Impossible de décoder la liste des processus.",
     "task_success_msg": "Tâche réussie. Résultat reçu.",
     "task_failed_msg": "ERREUR: La tâche a échoué : {0}",
-    "context_prompt_template": "En te basant sur le contexte suivant:\n---\n{0}\n---\nRéponds à la question suivante: {1}"
+    "context_header": "Contexte de base:\n---\n{0}\n---",
+    "history_header": "Historique de la conversation:\n---\n{0}\n---",
+    "question_header": "Nouvelle question:\n---\n{0}",
+    "clear_context_btn": "Vider Chat & Contexte"
 }
