@@ -27,6 +27,7 @@ func SecurityToolset() *toolsets.Toolset {
 		Description: t("TOOLSET_SECURITY_DESCRIPTION", "Tools for interacting with system security features (e.g., AppArmor)."),
 		Tools: []toolsets.ToolFactory{
 			GetAppArmorStatus,
+			CheckAideIntegrity,
 		},
 	}
 }

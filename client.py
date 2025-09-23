@@ -59,11 +59,13 @@ class MainWindow(QMainWindow):
         self.label = QLabel(i18n.get_text("workflows_label"))
         self.btn_analyze_processes = QPushButton(i18n.get_text("analyze_processes_btn"))
         self.btn_summarize_log = QPushButton(i18n.get_text("summarize_log_btn"))
+        self.btn_check_aide = QPushButton(i18n.get_text("check_aide_btn"))
         self.btn_toggle_auto_refresh = QPushButton(i18n.get_text("start_auto_refresh_btn"))
         self.btn_toggle_auto_refresh.setCheckable(True)
         control_layout.addWidget(self.label)
         control_layout.addWidget(self.btn_analyze_processes)
         control_layout.addWidget(self.btn_summarize_log)
+        control_layout.addWidget(self.btn_check_aide)
         control_layout.addStretch()
         control_layout.addWidget(self.btn_toggle_auto_refresh)
         
@@ -78,6 +80,10 @@ class MainWindow(QMainWindow):
 
         self.log_summary_view = QTextEdit()
         self.log_summary_view.setReadOnly(True)
+
+        self.aide_report_view = QTextEdit()
+        self.aide_report_view.setReadOnly(True)
+        self.aide_report_view.setFontFamily("Courier")
 
         # --- Onglet Chat IA ---
         self.ai_chat_widget = QWidget()
@@ -97,6 +103,7 @@ class MainWindow(QMainWindow):
 
         self.tabs.addTab(self.process_table, i18n.get_text("process_list_tab"))
         self.tabs.addTab(self.log_summary_view, i18n.get_text("log_summary_tab"))
+        self.tabs.addTab(self.aide_report_view, i18n.get_text("aide_report_tab"))
         self.tabs.addTab(self.ai_chat_widget, i18n.get_text("ai_chat_tab"))
         self.tabs.addTab(self.log_view, i18n.get_text("raw_logs_tab"))
 
@@ -111,6 +118,7 @@ class MainWindow(QMainWindow):
         self.btn_toggle_auto_refresh.toggled.connect(self.toggle_process_auto_refresh)
         self.btn_send_chat.clicked.connect(self.run_ai_chat)
         self.ai_chat_input.returnPressed.connect(self.run_ai_chat)
+        self.btn_check_aide.clicked.connect(self.run_aide_check_workflow)
         self.btn_clear_context.clicked.connect(self.clear_ai_chat_context)
 
         # --- Initialisation du client ---
@@ -229,6 +237,20 @@ class MainWindow(QMainWindow):
         # We use the 'task' parameter for the user's question.
         self.run_task("llm_analyzeText", {"text": "", "task": final_task}, self.handle_ai_chat_result)
 
+    def run_aide_check_workflow(self):
+        if not self.client:
+            self.log_message(i18n.get_text("client_not_started_msg"))
+            return
+
+        self.log_message(i18n.get_text("aide_check_start_msg"))
+        self.btn_check_aide.setEnabled(False)
+        self.tabs.setCurrentWidget(self.aide_report_view)
+        self.aide_report_view.clear()
+        self.aide_report_view.append(f"<i>{i18n.get_text('aide_check_warning_msg')}</i>\n")
+
+        # This handler is specific to the AIDE check result
+        self.run_task("security_checkAideIntegrity", {}, self.handle_aide_check_result)
+
     def clear_ai_chat_context(self):
         """Efface le contexte de conversation de l'IA."""
         self.last_workflow_context = None
@@ -306,6 +328,16 @@ class MainWindow(QMainWindow):
         self.btn_send_chat.setEnabled(True)
         self.btn_clear_context.setEnabled(True)
 
+    def handle_aide_check_result(self, tool_name, result_json):
+        self.log_view.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
+        result_data = json.loads(result_json)
+        aide_report = result_data['content'][0]['text']
+
+        self.log_message(i18n.get_text("aide_check_finished_msg"))
+        self.aide_report_view.append("\n" + "="*20 + "\n")
+        self.aide_report_view.append(aide_report)
+        self.btn_check_aide.setEnabled(True)
+
     def update_process_table(self, processes_json_str):
         try:
             processes = json.loads(processes_json_str)
@@ -348,6 +380,7 @@ class MainWindow(QMainWindow):
         self.btn_analyze_processes.setEnabled(True)
         self.btn_summarize_log.setEnabled(True)
         self.btn_send_chat.setEnabled(True)
+        self.btn_check_aide.setEnabled(True)
         self.btn_clear_context.setEnabled(True)
         # Also stop the timer on error to avoid repeated failures
         if self.process_refresh_timer.isActive():
