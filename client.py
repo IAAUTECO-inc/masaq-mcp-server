@@ -143,7 +143,7 @@ class MainWindow(QMainWindow):
         QApplication.processEvents()
 
         build_proc = subprocess.run(
-            ["go", "build", "-o", server_binary, "./cmd/github-mcp-server"],
+            ["go", "build", "-o", server_binary, "./cmd/masaq-mcp-server"],
             capture_output=True, text=True
         )
         if build_proc.returncode != 0:

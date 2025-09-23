@@ -1,4 +1,4 @@
-module github.com/github/github-mcp-server
+module masaq-mcp-server
 
 go 1.23.7
 

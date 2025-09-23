@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/github/github-mcp-server/internal/ghmcp"
-	"github.com/github/github-mcp-server/pkg/system"
+	"masaq-mcp-server/internal/ghmcp"
+	"masaq-mcp-server/pkg/system"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
@@ -20,18 +20,17 @@ var date = "date"
 
 var (
 	rootCmd = &cobra.Command{
-		Use:     "server",
-		Short:   "GitHub MCP Server",
-		Long:    `A GitHub MCP server that handles various tools and resources.`,
+		Use:     "masaq-mcp-server",
+		Short:   "Masaq MCP Server",
+		Long:    `A security-oriented MCP server for local system introspection.`,
 		Version: fmt.Sprintf("Version: %s\nCommit: %s\nBuild Date: %s", version, commit, date),
 	}
 
 	stdioCmd = &cobra.Command{
 		Use:   "stdio",
 		Short: "Start stdio server",
-		Long:  `Start a server that communicates via standard input/output streams using JSON-RPC messages.`,
+		Long:  `Starts a server that communicates via standard input/output streams using JSON-RPC messages.`,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			// This token is now used for client-server authentication, not GitHub API.
 			authToken := viper.GetString("auth_token")
 
 			// If you're wondering why we're not using viper.GetStringSlice("toolsets"),
@@ -45,7 +44,6 @@ var (
 
 			stdioServerConfig := ghmcp.StdioServerConfig{
 				Version:              version,
-				Host:                 viper.GetString("host"),
 				Token:                authToken,
 				EnabledToolsets:      enabledToolsets,
 				DynamicToolsets:      viper.GetBool("dynamic_toolsets"),
@@ -73,7 +71,6 @@ func init() {
 	rootCmd.PersistentFlags().String("log-file", "", "Path to log file")
 	rootCmd.PersistentFlags().Bool("enable-command-logging", false, "When enabled, the server will log all command requests and responses to the log file")
 	rootCmd.PersistentFlags().Bool("export-translations", false, "Save translations to a JSON file")
-	rootCmd.PersistentFlags().String("gh-host", "", "Specify the GitHub hostname (for GitHub Enterprise etc.)")
 	rootCmd.PersistentFlags().Int("content-window-size", 5000, "Specify the content window size")
 	rootCmd.PersistentFlags().String("auth-token", "", "Authentication token for securing the server")
 
@@ -84,7 +81,6 @@ func init() {
 	_ = viper.BindPFlag("log-file", rootCmd.PersistentFlags().Lookup("log-file"))
 	_ = viper.BindPFlag("enable-command-logging", rootCmd.PersistentFlags().Lookup("enable-command-logging"))
 	_ = viper.BindPFlag("export-translations", rootCmd.PersistentFlags().Lookup("export-translations"))
-	_ = viper.BindPFlag("host", rootCmd.PersistentFlags().Lookup("gh-host"))
 	_ = viper.BindPFlag("content-window-size", rootCmd.PersistentFlags().Lookup("content-window-size"))
 	_ = viper.BindPFlag("auth_token", rootCmd.PersistentFlags().Lookup("auth-token"))
 
@@ -94,7 +90,7 @@ func init() {
 
 func initConfig() {
 	// Initialize Viper configuration
-	viper.SetEnvPrefix("masaq")
+	viper.SetEnvPrefix("MASAQ")
 	viper.AutomaticEnv()
 
 }
