@@ -3,38 +3,26 @@ package ghmcp
 import (
 	"context"
 	"fmt"
-	"io"
-	"log"
+t	"log"
 	"log/slog"
-	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 
-	"github.com/github/github-mcp-server/pkg/errors"
-	"github.com/github/github-mcp-server/pkg/github"
+	"github.com/github/github-mcp-server/pkg/audit"
 	mcplog "github.com/github/github-mcp-server/pkg/log"
+	"github.com/github/github-mcp-server/pkg/rbac"
 	"github.com/github/github-mcp-server/pkg/system"
 	"github.com/github/github-mcp-server/pkg/toolsets"
-	"github.com/github/github-mcp-server/pkg/raw"
 	"github.com/github/github-mcp-server/pkg/translations"
-	gogithub "github.com/google/go-github/v74/github"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
-	"github.com/shurcooL/githubv4"
 )
 
 type MCPServerConfig struct {
 	// Version of the server
 	Version string
-
-	// GitHub Host to target for API requests (e.g. github.com or github.enterprise.com)
-	Host string
-
-	// GitHub Token to authenticate with the GitHub API
-	Token string
 
 	// EnabledToolsets is a list of toolsets to enable
 	// See: https://github.com/github/github-mcp-server?tab=readme-ov-file#tool-configuration
@@ -57,52 +45,39 @@ type MCPServerConfig struct {
 const stdioServerLogPrefix = "stdioserver"
 
 func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
-	apiHost, err := parseAPIHost(cfg.Host)
+	// Load RBAC manager
+	rbacManager, err := rbac.NewManager("rbac.json")
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse API host: %w", err)
+		return nil, fmt.Errorf("failed to initialize rbac manager: %w", err)
 	}
 
-	// Construct our REST client
-	restClient := gogithub.NewClient(nil).WithAuthToken(cfg.Token)
-	restClient.UserAgent = fmt.Sprintf("github-mcp-server/%s", cfg.Version)
-	restClient.BaseURL = apiHost.baseRESTURL
-	restClient.UploadURL = apiHost.uploadURL
-
-	// Construct our GraphQL client
-	// We're using NewEnterpriseClient here unconditionally as opposed to NewClient because we already
-	// did the necessary API host parsing so that github.com will return the correct URL anyway.
-	gqlHTTPClient := &http.Client{
-		Transport: &bearerAuthTransport{
-			transport: http.DefaultTransport,
-			token:     cfg.Token,
-		},
-	} // We're going to wrap the Transport later in beforeInit
-	gqlClient := githubv4.NewEnterpriseClient(apiHost.graphqlURL.String(), gqlHTTPClient)
-
-	// When a client send an initialize request, update the user agent to include the client info.
-	beforeInit := func(_ context.Context, _ any, message *mcp.InitializeRequest) {
-		userAgent := fmt.Sprintf(
-			"github-mcp-server/%s (%s/%s)",
-			cfg.Version,
-			message.Params.ClientInfo.Name,
-			message.Params.ClientInfo.Version,
-		)
-
-		restClient.UserAgent = userAgent
-
-		gqlHTTPClient.Transport = &userAgentTransport{
-			transport: gqlHTTPClient.Transport,
-			agent:     userAgent,
+	// Parse tokens from env var MASAQ_TOKENS="admin:token1,auditor:token2"
+	tokenRoleMap := make(map[string]string)
+	tokensEnv := os.Getenv("MASAQ_TOKENS")
+	if tokensEnv == "" {
+		// For backward compatibility and simple setup, use MASAQ_AUTH_TOKEN as admin
+		adminToken := os.Getenv("MASAQ_AUTH_TOKEN")
+		if adminToken != "" {
+			slog.Warn("Using legacy MASAQ_AUTH_TOKEN. Consider switching to MASAQ_TOKENS for role-based access.")
+			tokenRoleMap[adminToken] = "admin"
+		} else {
+			return nil, fmt.Errorf("security error: no tokens configured. Set MASAQ_TOKENS or MASAQ_AUTH_TOKEN")
+		}
+	} else {
+		pairs := strings.Split(tokensEnv, ",")
+		for _, pair := range pairs {
+			parts := strings.SplitN(strings.TrimSpace(pair), ":", 2)
+			if len(parts) == 2 {
+				role := strings.TrimSpace(parts[0])
+				token := strings.TrimSpace(parts[1])
+				tokenRoleMap[token] = role
+			}
 		}
 	}
-	
+
+	var currentRole string // This holds the role for the current session. Acceptable for stdio server.
+
 	authHook := func(_ context.Context, _ any, message *mcp.InitializeRequest) {
-		// If the server doesn't expect a token, do nothing.
-		if cfg.Token == "" {
-			slog.Warn("Server running without an authentication token. This is insecure and should only be used for debugging.")
-			return
-		}
-
 		var clientToken string
 		if opts, ok := message.Params.InitializationOptions.(map[string]interface{}); ok {
 			if token, ok := opts["authToken"].(string); ok {
@@ -110,64 +85,76 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 			}
 		}
 
-		if clientToken != cfg.Token {
+		role, ok := tokenRoleMap[clientToken]
+		if !ok {
 			// This is a critical security failure. We will panic to ensure the server process terminates immediately.
 			log.Panic("FATAL: Client authentication failed. Invalid token.")
 		}
 
-		slog.Info("Client authenticated successfully.")
+		slog.Info("Client authenticated successfully.", "role", role)
+		currentRole = role
 	}
 	
 	hooks := &server.Hooks{
-		OnBeforeInitialize: []server.OnBeforeInitializeFunc{beforeInit, authHook},
-		OnBeforeAny: []server.BeforeAnyHookFunc{
-			func(ctx context.Context, _ any, _ mcp.MCPMethod, _ any) {
-				// Ensure the context is cleared of any previous errors
-				// as context isn't propagated through middleware
-				errors.ContextWithGitHubErrors(ctx)
-			},
-		},
+		OnBeforeInitialize: []server.OnBeforeInitializeFunc{authHook},
 	}
 
-	// Note: The original `github.NewServer` is likely a wrapper around `server.NewServer`.
-	// We'll use the base server directly.
+	// Create a new server instance with our authentication hook.
 	ghServer := server.NewServer(cfg.Version, server.WithHooks(hooks))
+
+	// Initialize the audit logger
+	auditLogger, err := audit.NewLogger(os.Getenv("MASAQ_AUDIT_LOG_FILE"))
+	if err != nil {
+		return nil, fmt.Errorf("failed to initialize audit logger: %w", err)
+	}
 
 	enabledToolsets := cfg.EnabledToolsets
 
 	// This is where we pivot from a GitHub server to a local system security server.
 	// We create our own ToolsetGroup and add our custom toolsets.
 	tsg := toolsets.NewToolsetGroup(cfg.Translator)
-	if !cfg.ReadOnly {
-		tsg.Add(system.SecurityToolset())
-		tsg.Add(system.SystemToolset())
-		tsg.Add(system.PostgresToolset())
-		tsg.Add(system.LLMToolset())
-		tsg.Add(system.FilesystemToolset())
-	}
-	// Add more toolsets here as they are developed.
+	tsg.Add(system.SecurityToolset(cfg.Translator))
+	tsg.Add(system.SystemToolset(cfg.Translator))
+	tsg.Add(system.PostgresToolset(cfg.Translator))
+	tsg.Add(system.LLMToolset(cfg.Translator))
+	tsg.Add(system.FilesystemToolset(cfg.Translator))
+	tsg.Add(system.DockerToolset(cfg.Translator))
+	tsg.Add(system.AuditToolset(cfg.Translator))
 
-	err = tsg.EnableToolsets(enabledToolsets)
+	// Wrap all tool runs with the audit logger and RBAC check
+	for _, toolset := range tsg.Toolsets {
+		for _, tool := range toolset.Tools {
+			originalRun := tool.Run
+			toolName := tool.Name // Capture tool name
+			tool.Run = func(ctx context.Context, input any) (string, error) { // This is the new wrapped Run function
+				// RBAC Check
+				if !rbacManager.Can(currentRole, toolName) {
+					err := fmt.Errorf("access denied: role '%s' is not permitted to use tool '%s'", currentRole, toolName)
+					// Log the denied access attempt
+					_ = auditLogger.Log(currentRole, toolName, input, err.Error(), "DENIED")
+					return "", err
+				}
 
-	getGQLClient := func(_ context.Context) (*githubv4.Client, error) {
-		return gqlClient, nil // closing over client
-	}
-
-	getRawClient := func(ctx context.Context) (*raw.Client, error) {
-		client, err := getClient(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get GitHub client: %w", err)
+				result, err := originalRun(ctx, input)
+				if err != nil {
+					// Log failure
+					_ = auditLogger.Log(currentRole, toolName, input, err.Error(), "FAILURE")
+					return result, err
+				}
+				// Log success
+				_ = auditLogger.Log(currentRole, toolName, input, "Execution successful", "SUCCESS")
+				return result, nil
+			}
 		}
-		return raw.NewClient(client, apiHost.rawURL), nil // closing over client
 	}
 
+	err := tsg.EnableToolsets(enabledToolsets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to enable toolsets: %w", err)
 	}
 
 	// Register all mcp functionality with the server
-	toolHandler := server.NewToolHandler(getClient, getGQLClient, getRawClient, cfg.Translator, cfg.ContentWindowSize)
-	tsg.RegisterAll(ghServer, toolHandler)
+	tsg.RegisterAll(ghServer)
 
 	return ghServer, nil
 }
@@ -175,12 +162,6 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 type StdioServerConfig struct {
 	// Version of the server
 	Version string
-
-	// GitHub Host to target for API requests (e.g. github.com or github.enterprise.com)
-	Host string
-
-	// GitHub Token to authenticate with the GitHub API
-	Token string
 
 	// EnabledToolsets is a list of toolsets to enable
 	// See: https://github.com/github/github-mcp-server?tab=readme-ov-file#tool-configuration
@@ -213,17 +194,18 @@ func RunStdioServer(cfg StdioServerConfig) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// The server must be started with an auth token for security.
-	if cfg.Token == "" {
-		return fmt.Errorf("server security error: auth token is missing. The server must be started with the MASAQ_AUTH_TOKEN environment variable set")
+	// Apply OS-specific sandboxing if available (e.g., pledge/unveil on OpenBSD)
+	system.ApplySandbox()
+
+	// The server must be started with auth tokens for security.
+	if os.Getenv("MASAQ_TOKENS") == "" && os.Getenv("MASAQ_AUTH_TOKEN") == "" {
+		return fmt.Errorf("server security error: no tokens configured. The server must be started with the MASAQ_TOKENS or MASAQ_AUTH_TOKEN environment variable set")
 	}
 
 	t, dumpTranslations := translations.TranslationHelper()
 
 	ghServer, err := NewMCPServer(MCPServerConfig{
 		Version:           cfg.Version,
-		Host:              cfg.Host,
-		Token:             cfg.Token,
 		EnabledToolsets:   cfg.EnabledToolsets,
 		DynamicToolsets:   cfg.DynamicToolsets,
 		ReadOnly:          cfg.ReadOnly,
@@ -237,7 +219,7 @@ func RunStdioServer(cfg StdioServerConfig) error {
 	stdioServer := server.NewStdioServer(ghServer)
 
 	var slogHandler slog.Handler
-	var logOutput io.Writer
+	var logOutput *os.File
 	if cfg.LogFilePath != "" {
 		file, err := os.OpenFile(cfg.LogFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 		if err != nil {
@@ -250,7 +232,7 @@ func RunStdioServer(cfg StdioServerConfig) error {
 		slogHandler = slog.NewTextHandler(logOutput, &slog.HandlerOptions{Level: slog.LevelInfo})
 	}
 	logger := slog.New(slogHandler)
-	logger.Info("starting server", "version", cfg.Version, "host", cfg.Host, "dynamicToolsets", cfg.DynamicToolsets, "readOnly", cfg.ReadOnly)
+	logger.Info("starting server", "version", cfg.Version, "dynamicToolsets", cfg.DynamicToolsets, "readOnly", cfg.ReadOnly)
 	stdLogger := log.New(logOutput, stdioServerLogPrefix, 0)
 	stdioServer.SetErrorLogger(stdLogger)
 
@@ -262,14 +244,13 @@ func RunStdioServer(cfg StdioServerConfig) error {
 	// Start listening for messages
 	errC := make(chan error, 1)
 	go func() {
-		in, out := io.Reader(os.Stdin), io.Writer(os.Stdout)
+		in, out := os.Stdin, os.Stdout
 
 		if cfg.EnableCommandLogging {
 			loggedIO := mcplog.NewIOLogger(in, out, logger)
 			in, out = loggedIO, loggedIO
 		}
-		// enable GitHub errors in the context
-		ctx := errors.ContextWithGitHubErrors(ctx)
+
 		errC <- stdioServer.Listen(ctx, in, out)
 	}()
 

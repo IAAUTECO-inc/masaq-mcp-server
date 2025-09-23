@@ -1,0 +1,29 @@
+{
+  "roles": {
+    "admin": {
+      "description": "Full access to all tools.",
+      "permissions": [
+        "*"
+      ]
+    },
+    "operator": {
+      "description": "Can perform operational tasks like managing services and containers.",
+      "permissions": [
+        "system_listProcesses",
+        "services_*",
+        "docker_*"
+      ]
+    },
+    "auditor": {
+      "description": "Read-only access and audit verification.",
+      "permissions": [
+        "system_listProcesses",
+        "services_listSystemdServices",
+        "docker_listContainers",
+        "filesystem_readLogTail",
+        "security_checkAideIntegrity",
+        "audit_getAndVerifyLog"
+      ]
+    }
+  }
+}

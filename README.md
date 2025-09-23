@@ -1,57 +1,133 @@
 # Masaq MCP Server
 
-A security-oriented MCP (Model Context Protocol) server designed to run on UNIX (*BSD, macOS) and GNU/Linux systems.
+Un serveur MCP (Model Context Protocol) orienté sécurité, conçu pour fonctionner sur les systèmes UNIX (*BSD, macOS) et GNU/Linux.
 
-This project is a fork of `github/github-mcp-server`, repurposed to provide AI agents with tools for introspection and action on the local system, in a secure framework adhering to Zero Trust and NIS2 principles. It is intended to operate autonomously (offline) and to be controlled by native sandboxing mechanisms (AppArmor, Jails, etc.).
+Ce projet est un fork de `github/github-mcp-server`, réorienté pour fournir aux agents IA des outils d'introspection et d'action sur le système local, dans un cadre sécurisé adhérant aux principes Zéro Trust et NIS2. Il est destiné à fonctionner de manière autonome (hors ligne) et à être contrôlé par des mécanismes de sandboxing natifs (AppArmor, Jails, pledge/unveil, etc.).
 
-## Goals
+## Objectifs
 
-- **Security by design**: Provide a secure gateway for AI actions on a system, with strong authentication, role-based access control (RBAC), and full audit logging.
-- **UNIX compatibility**: Ensure native operation on Linux and BSD systems using the security mechanisms specific to each OS.
-- **Autonomy**: Operate without an internet connection, relying on local resources (including small LLMs for command parsing).
-- **Extensibility**: Allow the easy addition of new tools to interact with system services (e.g., PostgreSQL, systemd services, etc.).
+- **Sécurité dès la conception**: Fournir une passerelle sécurisée pour les actions de l'IA sur un système, avec une authentification forte, un contrôle d'accès basé sur les rôles (RBAC) et une journalisation d'audit complète.
+- **Compatibilité UNIX**: Assurer un fonctionnement natif sur les systèmes Linux et BSD en utilisant les mécanismes de sécurité spécifiques à chaque OS.
+- **Autonomie**: Fonctionner sans connexion Internet, en s'appuyant sur des ressources locales (y compris de petits LLM pour l'analyse des commandes).
+- **Extensibilité**: Permettre l'ajout facile de nouveaux outils pour interagir avec les services système (par exemple, PostgreSQL, services systemd, etc.).
 
-## Use Cases
+## Cas d'utilisation
 
-- **AI-Assisted Security Analysis**: Allow a SOC analyst to use an AI agent to launch scans, verify configurations, or analyze logs via the MCP server, without directly exposing target systems.
-- **Secure Automation**: A developer can script maintenance or deployment tasks via a Python MCP client, with each action validated, logged, and contained in a sandbox.
-- **System Monitoring**: Provide an interface (CLI or GUI) for administrators to monitor system status and actions performed via the MCP server.
+- **Analyse de sécurité assistée par IA**: Permettre à un analyste SOC d'utiliser un agent IA pour lancer des analyses, vérifier des configurations ou analyser des journaux via le serveur MCP, sans exposer directement les systèmes cibles.
+- **Automatisation sécurisée**: Un développeur peut scripter des tâches de maintenance ou de déploiement via un client MCP Python, chaque action étant validée, journalisée et contenue dans un bac à sable (sandbox).
+- **Surveillance du système**: Fournir une interface (CLI ou GUI) aux administrateurs pour surveiller l'état du système et les actions effectuées via le serveur MCP.
 
 ----
 ---
 
-## Installation and Launch
+## Installation et Lancement
 
-*(Instructions to come for compiling and launching with security configurations.)*
+### Prérequis
 
-### Prerequisites
+1.  Go 1.21+
+2.  Python 3.8+
+3.  Sur Linux, les outils `apparmor-utils`. Sur FreeBSD, une `jail` pré-configurée. Sur OpenBSD, le système de base.
 
-1.Go 1.21+
-2. Docker (recommended for a consistent environment)
-3. On Linux, the `apparmor-utils` tools. On FreeBSD, a pre-configured `jail`.
+### Installation
 
-### Build from source
+1.  **Rendre le script de build exécutable :**
+    ```bash
+    chmod +x build.sh
+    ```
 
-If you don't have Docker, you can use `go build` to build the binary in the
-`cmd/github-mcp-server` directory, and use the `github-mcp-server stdio` command with the `GITHUB_PERSONAL_ACCESS_TOKEN` environment variable set to your token. To specify the output location of the build, use the `-o` flag. You should configure your server to use the built executable as its `command`. For example:
+2.  **Lancer le script de build :**
+    Ce script va compiler le serveur Go et installer les dépendances Python dans un environnement virtuel.
+    ```bash
+    ./build.sh
+    ```
 
-```JSON
-{ 
-"servers": { 
-"masaq": { 
-"command": "/path/to/masaq-mcp-server", 
-"args": ["stdio"], 
-"env": { 
-"MASAQ_AUTH_TOKEN": "<YOUR_TOKEN>" 
-} 
-} 
-}
-}
+### Exécution
 
+1.  **Activer l'environnement virtuel :**
+    ```bash
+    source venv/bin/activate
+    ```
 
+2.  **Lancer le client graphique :**
+    Le client lancera automatiquement le binaire du serveur qui a été compilé.
+    ```bash
+    python3 client.py
+    ```
 
+3.  **(Optionnel) Quitter l'environnement virtuel :**
+    Lorsque vous avez terminé, vous pouvez désactiver l'environnement.
+    ```bash
+    deactivate
+    ```
 
+### Authentification et RBAC
 
+Le serveur utilise un système de contrôle d'accès basé sur les rôles (RBAC) configurable.
+
+1.  **Définir les rôles et permissions** dans le fichier `rbac.json`. Par défaut, les rôles `admin`, `operator`, et `auditor` sont définis. Vous pouvez les personnaliser.
+
+2.  **Configurer les tokens** en définissant la variable d'environnement `MASAQ_TOKENS`. Le format est une liste de paires `role:token` séparées par des virgules.
+    ```bash
+    # Exemple de configuration des tokens
+    export MASAQ_TOKENS="admin:votre_token_admin_secret,auditor:votre_token_auditeur_secret"
+    ```
+    *Pour des raisons de sécurité, générez des tokens longs et aléatoires.*
+
+3.  **Fournir un token au client** en utilisant la variable d'environnement `MASAQ_AUTH_TOKEN`. Le client utilisera ce token pour s'authentifier auprès du serveur.
+    ```bash
+    # Le client s'identifiera en tant qu'admin
+    export MASAQ_AUTH_TOKEN="votre_token_admin_secret"
+    
+    # Lancer le client
+    source venv/bin/activate
+    python3 client.py
+    ```
+Le serveur vérifiera le token, lui assignera le rôle `admin`, et n'autorisera que les actions permises pour ce rôle. Toute tentative d'action non autorisée sera bloquée et enregistrée dans le journal d'audit.
+
+### Configuration de la sécurité
+
+Le serveur est conçu pour être "durci" par les mécanismes natifs de l'OS.
+
+-   **Linux (AppArmor)** : Un profil AppArmor de base est fourni dans `security/apparmor/masaq-mcp-server`. Pour l'utiliser :
+    1.  **Copiez le profil** dans le répertoire AppArmor. Le nom du fichier est important et doit correspondre au chemin du binaire en remplaçant les `/` par des `.`.
+        ```bash
+        # Exemple : si votre projet est dans /home/user/masaq-mcp-server
+        # Le nom du fichier de profil deviendra 'home.user.masaq-mcp-server.masaq-mcp-server'
+        sudo cp security/apparmor/masaq-mcp-server /etc/apparmor.d/$(echo "/home/user/masaq-mcp-server/masaq-mcp-server" | sed 's,/,.,g' | cut -c 2-)
+        ```
+    2.  **Modifiez le profil** pour définir le chemin absolu de votre projet dans la variable `@{PROJECT_PATH}`.
+        ```bash
+        # Adaptez le chemin du fichier de profil
+        sudo nano /etc/apparmor.d/home.user.masaq-mcp-server.masaq-mcp-server
+        ```
+    3.  **Chargez le profil** en mode "complain" (non-bloquant) pour le tester :
+        ```bash
+        sudo aa-complain /etc/apparmor.d/home.user.masaq-mcp-server.masaq-mcp-server
+        ```
+    4.  Utilisez l'application. Les violations de règles seront loguées (dans `dmesg` ou `/var/log/audit/audit.log`) mais pas bloquées.
+    5.  Une fois le profil validé, passez en mode "enforce" (bloquant) :
+        ```bash
+        sudo aa-enforce /etc/apparmor.d/home.user.masaq-mcp-server.masaq-mcp-server
+        ```
+
+-   **FreeBSD (Jails)** : Le serveur doit être exécuté à l'intérieur d'une jail pour une isolation maximale. Un script est fourni pour faciliter la configuration.
+    1.  **Assurez-vous que le service de jail est activé :**
+        ```bash
+        sudo sysrc jail_enable="YES"
+        ```
+    2.  **Exécutez le script de configuration :**
+        Ce script va créer une jail, y installer un système de base minimal et copier le binaire du serveur.
+        ```bash
+        sudo sh ./security/freebsd/setup_freebsd_jail.sh
+        ```
+    3.  **Démarrez la jail :**
+        ```bash
+        sudo service jail start mcp_server_jail
+        ```
+    Le serveur s'exécutera automatiquement à l'intérieur de la jail. Consultez le script pour plus de détails sur la configuration (IP, etc.). 
+    Pour utiliser des outils comme Docker depuis la jail, vous devrez manuellement monter le socket Docker de l'hôte dans la jail (voir les commentaires dans le script `setup_freebsd_jail.sh`).
+
+-   **OpenBSD (pledge/unveil)** : Le serveur utilise automatiquement les appels système `pledge(2)` et `unveil(2)` pour restreindre ses propres privilèges au strict nécessaire lorsqu'il est exécuté sur OpenBSD. Aucune configuration manuelle n'est requise.
 
 # GitHub MCP Server
 

@@ -18,7 +18,15 @@ def load_language(lang: str):
 
 def get_text(key: str, *args):
     """Récupère une chaîne de caractères traduite par sa clé."""
-    text = _translations.get(key, key)
+    keys = key.split('.')
+    text_obj = _translations
+    try:
+        for k in keys:
+            text_obj = text_obj[k]
+        text = text_obj
+    except (KeyError, TypeError):
+        text = key
+
     if args:
         return text.format(*args)
     return text
