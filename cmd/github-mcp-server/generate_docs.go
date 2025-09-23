@@ -8,8 +8,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-
-	"github.com/github/github-mcp-server/pkg/github"
+	
+	"github.com/github/github-mcp-server/pkg/system"
 	"github.com/github/github-mcp-server/pkg/raw"
 	"github.com/github/github-mcp-server/pkg/toolsets"
 	"github.com/github/github-mcp-server/pkg/translations"
@@ -48,23 +48,24 @@ func mockGetRawClient(_ context.Context) (*raw.Client, error) {
 }
 
 func generateAllDocs() error {
-	if err := generateReadmeDocs("README.md"); err != nil {
+	// We now only generate the main README docs. The remote server docs were GitHub-specific.
+	if err := generateMasaqReadmeDocs("README.md"); err != nil {
 		return fmt.Errorf("failed to generate README docs: %w", err)
-	}
-
-	if err := generateRemoteServerDocs("docs/remote-server.md"); err != nil {
-		return fmt.Errorf("failed to generate remote-server docs: %w", err)
 	}
 
 	return nil
 }
 
-func generateReadmeDocs(readmePath string) error {
+func generateMasaqReadmeDocs(readmePath string) error {
 	// Create translation helper
 	t, _ := translations.TranslationHelper()
 
 	// Create toolset group with mock clients
-	tsg := github.DefaultToolsetGroup(false, mockGetClient, mockGetGQLClient, mockGetRawClient, t, 5000)
+	tsg := toolsets.NewToolsetGroup(t)
+	allSystemToolsets := system.AllToolsets()
+	for _, toolset := range allSystemToolsets {
+		tsg.Add(toolset)
+	}
 
 	// Generate toolsets documentation
 	toolsetsDoc := generateToolsetsDoc(tsg)
@@ -95,40 +96,12 @@ func generateReadmeDocs(readmePath string) error {
 	return nil
 }
 
-func generateRemoteServerDocs(docsPath string) error {
-	content, err := os.ReadFile(docsPath) //#nosec G304
-	if err != nil {
-		return fmt.Errorf("failed to read docs file: %w", err)
-	}
-
-	toolsetsDoc := generateRemoteToolsetsDoc()
-
-	// Replace content between markers
-	startMarker := "<!-- START AUTOMATED TOOLSETS -->"
-	endMarker := "<!-- END AUTOMATED TOOLSETS -->"
-
-	contentStr := string(content)
-	startIndex := strings.Index(contentStr, startMarker)
-	endIndex := strings.Index(contentStr, endMarker)
-
-	if startIndex == -1 || endIndex == -1 {
-		return fmt.Errorf("automation markers not found in %s", docsPath)
-	}
-
-	newContent := contentStr[:startIndex] + startMarker + "\n" + toolsetsDoc + "\n" + endMarker + contentStr[endIndex+len(endMarker):]
-
-	return os.WriteFile(docsPath, []byte(newContent), 0600) //#nosec G306
-}
-
 func generateToolsetsDoc(tsg *toolsets.ToolsetGroup) string {
 	var lines []string
 
 	// Add table header and separator
 	lines = append(lines, "| Toolset                 | Description                                                   |")
 	lines = append(lines, "| ----------------------- | ------------------------------------------------------------- |")
-
-	// Add the context toolset row (handled separately in README)
-	lines = append(lines, "| `context`               | **Strongly recommended**: Tools that provide context about the current user and GitHub context you are operating in |")
 
 	// Get all toolsets except context (which is handled separately above)
 	var toolsetNames []string

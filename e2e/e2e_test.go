@@ -17,6 +17,7 @@ import (
 
 	"github.com/github/github-mcp-server/internal/ghmcp"
 	"github.com/github/github-mcp-server/pkg/github"
+	"github.comcom/github/github-mcp-server/pkg/system"
 	"github.com/github/github-mcp-server/pkg/translations"
 	gogithub "github.com/google/go-github/v74/github"
 	mcpClient "github.com/mark3labs/mcp-go/client"
@@ -168,8 +169,8 @@ func setupMCPClient(t *testing.T, options ...clientOption) *mcpClient.Client {
 		// not in scope for using the MCP server directly. This probably indicates that we should refactor
 		// so that there is a shared setup mechanism, but let's wait till we feel more friction.
 		enabledToolsets := opts.enabledToolsets
-		if enabledToolsets == nil {
-			enabledToolsets = github.DefaultTools
+		if len(enabledToolsets) == 0 {
+			enabledToolsets = system.DefaultTools
 		}
 
 		ghServer, err := ghmcp.NewMCPServer(ghmcp.MCPServerConfig{

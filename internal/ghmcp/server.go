@@ -16,6 +16,8 @@ import (
 	"github.com/github/github-mcp-server/pkg/errors"
 	"github.com/github/github-mcp-server/pkg/github"
 	mcplog "github.com/github/github-mcp-server/pkg/log"
+	"github.com/github/github-mcp-server/pkg/system"
+	"github.com/github/github-mcp-server/pkg/toolsets"
 	"github.com/github/github-mcp-server/pkg/raw"
 	"github.com/github/github-mcp-server/pkg/translations"
 	gogithub "github.com/google/go-github/v74/github"
@@ -105,22 +107,21 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 		},
 	}
 
-	ghServer := github.NewServer(cfg.Version, server.WithHooks(hooks))
+	// Note: The original `github.NewServer` is likely a wrapper around `server.NewServer`.
+	// We'll use the base server directly.
+	ghServer := server.NewServer(cfg.Version, server.WithHooks(hooks))
 
 	enabledToolsets := cfg.EnabledToolsets
-	if cfg.DynamicToolsets {
-		// filter "all" from the enabled toolsets
-		enabledToolsets = make([]string, 0, len(cfg.EnabledToolsets))
-		for _, toolset := range cfg.EnabledToolsets {
-			if toolset != "all" {
-				enabledToolsets = append(enabledToolsets, toolset)
-			}
-		}
-	}
 
-	getClient := func(_ context.Context) (*gogithub.Client, error) {
-		return restClient, nil // closing over client
+	// This is where we pivot from a GitHub server to a local system security server.
+	// We create our own ToolsetGroup and add our custom toolsets.
+	tsg := toolsets.NewToolsetGroup(cfg.Translator)
+	if !cfg.ReadOnly {
+		tsg.Add(system.SecurityToolset())
 	}
+	// Add more toolsets here as they are developed.
+
+	err = tsg.EnableToolsets(enabledToolsets)
 
 	getGQLClient := func(_ context.Context) (*githubv4.Client, error) {
 		return gqlClient, nil // closing over client
@@ -134,21 +135,13 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 		return raw.NewClient(client, apiHost.rawURL), nil // closing over client
 	}
 
-	// Create default toolsets
-	tsg := github.DefaultToolsetGroup(cfg.ReadOnly, getClient, getGQLClient, getRawClient, cfg.Translator, cfg.ContentWindowSize)
-	err = tsg.EnableToolsets(enabledToolsets)
-
 	if err != nil {
 		return nil, fmt.Errorf("failed to enable toolsets: %w", err)
 	}
 
 	// Register all mcp functionality with the server
-	tsg.RegisterAll(ghServer)
-
-	if cfg.DynamicToolsets {
-		dynamic := github.InitDynamicToolset(ghServer, tsg, cfg.Translator)
-		dynamic.RegisterTools(ghServer)
-	}
+	toolHandler := server.NewToolHandler(getClient, getGQLClient, getRawClient, cfg.Translator, cfg.ContentWindowSize)
+	tsg.RegisterAll(ghServer, toolHandler)
 
 	return ghServer, nil
 }
