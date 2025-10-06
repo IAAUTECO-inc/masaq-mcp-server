@@ -102,6 +102,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # Génère et attache le SBOM et la provenance à l'image
+          attests: |
+            "provenance": {}
+            "sbom": {}
           platforms: linux/amd64,linux/arm64
           build-args: |
             VERSION=${{ github.ref_name }}

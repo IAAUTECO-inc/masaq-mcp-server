@@ -1,0 +1,69 @@
+# .goreleaser.yml
+# Configuration pour GoReleaser
+
+version: 2
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: "masaq-mcp-server"
+    main: ./cmd/github-mcp-server
+    binary: masaq-mcp-server
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - freebsd
+      - openbsd
+    goarch:
+      - amd64
+      - arm64
+    # Ne pas construire openbsd/arm64 qui n'est pas une combinaison courante
+    ignore:
+      - goos: openbsd
+        goarch: arm64
+
+# Génération des SBOMs pour chaque binaire
+sboms:
+  - artifacts: binary
+    # Commande pour générer le SBOM, utilisant Syft
+    cmd: syft package -o cyclonedx-json={{ .Path }}.json dir:{{ .Dir }}
+    documents:
+      - "{{ .Binary }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}.json"
+
+archives:
+  - format: tar.gz
+    # Personnalisation du nom de l'archive
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+# Signature des artefacts avec Cosign
+# Cela va signer le fichier de checksums (qui contient les hashs de tous les artefacts)
+signs:
+  - cmd: cosign
+    # Utilise l'identité du workflow GitHub Actions pour signer (keyless signing)
+    args:
+      - "sign-blob"
+      - "--output-signature=${signature}"
+      - "${artifact}"
+    artifacts: checksum
+
+# Génération automatique du changelog à partir des commits Git
+changelog:
+  sort: asc
+  filters:
+    # Exclut les commits qui ne sont pas pertinents pour le changelog
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "Merge pull request"
+      - "Merge branch"
+  groups:
+    - title: "🚀 Features"
+      regexp: "^feat:"
+    - title: "🐛 Bug Fixes"
+      regexp: "^fix:"
