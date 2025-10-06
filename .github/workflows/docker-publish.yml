@@ -104,7 +104,7 @@ jobs:
           cache-to: type=gha,mode=max
           # Génère et attache le SBOM et la provenance à l'image
           attests: |
-            "provenance": {}
+            "provenance": {} # Generate and attach SBOM and provenance to the image
             "sbom": {}
           platforms: linux/amd64,linux/arm64
           build-args: |

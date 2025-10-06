@@ -64,114 +64,79 @@ sequenceDiagram
 ----
 ---
 
-## Installation et Lancement
+## Installation and Launch
 
-### Prérequis
+### Prerequisites
 
 1.  Go 1.21+
 2.  Python 3.8+
-3.  Sur Linux, les outils `apparmor-utils`. Sur FreeBSD, une `jail` pré-configurée. Sur OpenBSD, le système de base.
+3.  On Linux, `apparmor-utils` tools. On FreeBSD, a pre-configured `jail`. On OpenBSD, the base system is sufficient.
 
 ### Installation
 
-1.  **Rendre le script de build exécutable :**
+1.  **Make the build script executable:**
     ```bash
     chmod +x build.sh
     ```
 
-2.  **Lancer le script de build :**
-    Ce script va compiler le serveur Go et installer les dépendances Python dans un environnement virtuel.
+2.  **Run the build script:**
+    This script will compile the Go server and install the Python dependencies in a virtual environment.
     ```bash
     ./build.sh
     ```
 
-### Exécution
+### Execution
 
-1.  **Activer l'environnement virtuel :**
+1.  **Activate the virtual environment:**
     ```bash
     source venv/bin/activate
     ```
 
-2.  **Lancer le client graphique :**
-    Le client lancera automatiquement le binaire du serveur qui a été compilé.
+2.  **Launch the GUI client:**
+    The client will automatically start the compiled server binary.
     ```bash
     python3 client.py
     ```
 
-3.  **(Optionnel) Quitter l'environnement virtuel :**
-    Lorsque vous avez terminé, vous pouvez désactiver l'environnement.
+3.  **(Optional) Exit the virtual environment:**
+    When you are done, you can deactivate the environment.
     ```bash
     deactivate
     ```
 
-### Authentification et RBAC
+### Authentication and RBAC
 
-Le serveur utilise un système de contrôle d'accès basé sur les rôles (RBAC) configurable.
+The server uses a configurable Role-Based Access Control (RBAC) system.
 
-1.  **Définir les rôles et permissions** dans le fichier `rbac.json`. Par défaut, les rôles `admin`, `operator`, et `auditor` sont définis. Vous pouvez les personnaliser.
+1.  **Define roles and permissions** in the `rbac.json` file. By default, `admin`, `operator`, and `auditor` roles are defined. You can customize them.
 
-2.  **Configurer les tokens** en définissant la variable d'environnement `MASAQ_TOKENS`. Le format est une liste de paires `role:token` séparées par des virgules.
+2.  **Configure tokens** by setting the `MASAQ_TOKENS` environment variable. The format is a comma-separated list of `role:token` pairs.
     ```bash
-    # Exemple de configuration des tokens
-    export MASAQ_TOKENS="admin:votre_token_admin_secret,auditor:votre_token_auditeur_secret"
+    # Example token configuration
+    export MASAQ_TOKENS="admin:your_secret_admin_token,auditor:your_secret_auditor_token"
     ```
-    *Pour des raisons de sécurité, générez des tokens longs et aléatoires.*
+    *For security reasons, generate long and random tokens.*
 
-3.  **Fournir un token au client** en utilisant la variable d'environnement `MASAQ_AUTH_TOKEN`. Le client utilisera ce token pour s'authentifier auprès du serveur.
+3.  **Provide a token to the client** using the `MASAQ_AUTH_TOKEN` environment variable. The client will use this token to authenticate with the server.
     ```bash
-    # Le client s'identifiera en tant qu'admin
-    export MASAQ_AUTH_TOKEN="votre_token_admin_secret"
+    # The client will identify as admin
+    export MASAQ_AUTH_TOKEN="your_secret_admin_token"
     
-    # Lancer le client
+    # Launch the client
     source venv/bin/activate
     python3 client.py
     ```
-Le serveur vérifiera le token, lui assignera le rôle `admin`, et n'autorisera que les actions permises pour ce rôle. Toute tentative d'action non autorisée sera bloquée et enregistrée dans le journal d'audit.
+The server will verify the token, assign the `admin` role, and only allow actions permitted for that role. Any unauthorized action attempt will be blocked and recorded in the audit log.
 
-### Configuration de la sécurité
+### Security Configuration
 
-Le serveur est conçu pour être "durci" par les mécanismes natifs de l'OS.
+The server is designed to be "hardened" using native OS isolation mechanisms (like AppArmor on Linux or Jails on FreeBSD).
 
--   **Linux (AppArmor)** : Un profil AppArmor de base est fourni dans `security/apparmor/masaq-mcp-server`. Pour l'utiliser :
-    1.  **Copiez le profil** dans le répertoire AppArmor. Le nom du fichier est important et doit correspondre au chemin du binaire en remplaçant les `/` par des `.`.
-        ```bash
-        # Exemple : si votre projet est dans /home/user/masaq-mcp-server
-        # Le nom du fichier de profil deviendra 'home.user.masaq-mcp-server.masaq-mcp-server'
-        sudo cp security/apparmor/masaq-mcp-server /etc/apparmor.d/$(echo "/home/user/masaq-mcp-server/masaq-mcp-server" | sed 's,/,.,g' | cut -c 2-)
-        ```
-    2.  **Modifiez le profil** pour définir le chemin absolu de votre projet dans la variable `@{PROJECT_PATH}`.
-        ```bash
-        # Adaptez le chemin du fichier de profil
-        sudo nano /etc/apparmor.d/home.user.masaq-mcp-server.masaq-mcp-server
-        ```
-    3.  **Chargez le profil** en mode "complain" (non-bloquant) pour le tester :
-        ```bash
-        sudo aa-complain /etc/apparmor.d/home.user.masaq-mcp-server.masaq-mcp-server
-        ```
-    4.  Utilisez l'application. Les violations de règles seront loguées (dans `dmesg` ou `/var/log/audit/audit.log`) mais pas bloquées.
-    5.  Une fois le profil validé, passez en mode "enforce" (bloquant) :
-        ```bash
-        sudo aa-enforce /etc/apparmor.d/home.user.masaq-mcp-server.masaq-mcp-server
-        ```
+These configurations are **optional** and intended for **system administrators** deploying the server in production. They require elevated privileges (`root`) to be set up.
 
--   **FreeBSD (Jails)** : Le serveur doit être exécuté à l'intérieur d'une jail pour une isolation maximale. Un script est fourni pour faciliter la configuration.
-    1.  **Assurez-vous que le service de jail est activé :**
-        ```bash
-        sudo sysrc jail_enable="YES"
-        ```
-    2.  **Exécutez le script de configuration :**
-        Ce script va créer une jail, y installer un système de base minimal et copier le binaire du serveur.
-        ```bash
-        sudo sh ./security/freebsd/setup_freebsd_jail.sh
-        ```
-    3.  **Démarrez la jail :**
-        ```bash
-        sudo service jail start mcp_server_jail
-        ```
-    Le serveur s'exécutera automatiquement à l'intérieur de la jail. Consultez le script pour plus de détails sur la configuration (IP, etc.). 
-    Pour utiliser des outils comme Docker depuis la jail, vous devrez manuellement monter le socket Docker de l'hôte dans la jail (voir les commentaires dans le script `setup_freebsd_jail.sh`).
+> For detailed instructions, refer to the **Hardening Guide (docs/hardening.md)**.
 
--   **OpenBSD (pledge/unveil)** : Le serveur utilise automatiquement les appels système `pledge(2)` et `unveil(2)` pour restreindre ses propres privilèges au strict nécessaire lorsqu'il est exécuté sur OpenBSD. Aucune configuration manuelle n'est requise.
+-   **OpenBSD (pledge/unveil)**: The server automatically uses the `pledge(2)` and `unveil(2)` system calls to restrict its own privileges to the bare minimum when run on OpenBSD. **No manual configuration is required.**
 
 # GitHub MCP Server
 

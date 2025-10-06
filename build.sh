@@ -1,43 +1,43 @@
 #!/bin/bash
 
-# build.sh - Script de build pour le projet masaq-mcp-server
-# Ce script compile le serveur Go et prépare l'environnement Python pour le client.
+# build.sh - Build script for the masaq-mcp-server project
+# This script compiles the Go server and prepares the Python environment for the client.
 
-set -e # Arrête le script si une commande échoue
+set -e # Stop the script if a command fails
 
-echo "--- Démarrage du build pour masaq-mcp-server ---"
+echo "--- Starting build for masaq-mcp-server ---"
 
-# --- Étape 1: Vérification des dépendances ---
-echo "[1/4] Vérification des dépendances (Go, Python 3)..."
+# --- Step 1: Checking dependencies ---
+echo "[1/4] Checking dependencies (Go, Python 3)..."
 
 if ! command -v go &> /dev/null
 then
-    echo "ERREUR: Go n'est pas installé. Veuillez l'installer pour continuer."
+    echo "ERROR: Go is not installed. Please install it to continue."
     exit 1
 fi
 
 if ! command -v python3 &> /dev/null
 then
-    echo "ERREUR: Python 3 n'est pas installé. Veuillez l'installer pour continuer."
+    echo "ERROR: Python 3 is not installed. Please install it to continue."
     exit 1
 fi
 
-echo "Dépendances trouvées."
+echo "Dependencies found."
 
-# --- Étape 2: Compilation du serveur Go ---
-echo "[2/4] Compilation du serveur Go..."
+# --- Step 2: Compiling the Go server ---
+echo "[2/4] Compiling the Go server..."
 go build -o masaq-mcp-server ./cmd/masaq-mcp-server
-echo "Serveur Go compilé avec succès -> ./masaq-mcp-server"
+echo "Go server compiled successfully -> ./masaq-mcp-server"
 
-# --- Étape 3: Préparation de l'environnement Python ---
+# --- Step 3: Preparing the Python environment ---
 VENV_DIR="venv"
-echo "[3/4] Préparation de l'environnement virtuel Python dans './${VENV_DIR}'..."
+echo "[3/4] Preparing Python virtual environment in './${VENV_DIR}'..."
 
 if [ ! -d "$VENV_DIR" ]; then
     python3 -m venv $VENV_DIR
-    echo "Environnement virtuel créé."
+    echo "Virtual environment created."
 else
-    echo "Environnement virtuel déjà existant."
+    echo "Virtual environment already exists."
 fi
 
 source $VENV_DIR/bin/activate
@@ -48,10 +48,10 @@ pip install -r requirements.txt
 deactivate
 
 echo ""
-echo "--- Build terminé avec succès ! ---"
+echo "--- Build finished successfully! ---"
 echo ""
-echo "Pour lancer le client, exécutez les commandes suivantes :"
-echo "  1. Activez l'environnement virtuel : source ${VENV_DIR}/bin/activate"
-echo "  2. Lancez le client : python3 client.py"
-echo "  3. (Optionnel) Lorsque vous avez terminé : deactivate"
+echo "To launch the client, run the following commands:"
+echo "  1. Activate the virtual environment: source ${VENV_DIR}/bin/activate"
+echo "  2. Launch the client: python3 client.py"
+echo "  3. (Optional) When you are done: deactivate"
 echo ""

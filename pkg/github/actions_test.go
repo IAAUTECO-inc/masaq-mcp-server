@@ -1,6 +1,8 @@
 package github
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"context"
 	"encoding/json"
 	"io"
@@ -17,6 +19,7 @@ import (
 	"github.com/github/github-mcp-server/pkg/translations"
 	"github.com/google/go-github/v74/github"
 	"github.com/migueleliasweb/go-github-mock/src/mock"
+	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1318,4 +1321,17 @@ func Test_MemoryUsage_SlidingWindow_vs_NoWindow(t *testing.T) {
 	t.Logf("Baseline: %d bytes", baselineStats.Alloc)
 	t.Logf("Sliding window: %s", profile1.String())
 	t.Logf("No window: %s", profile2.String())
+}
+
+// Helper function to create a valid MCP request for testing
+func createMCPRequest(args map[string]any) *mcp.CallRequest {
+	// In a real scenario, the token would be a secure random string.
+	// For tests, we use a predictable one.
+	testToken := "test-auth-token"
+	tokenHash := sha256.Sum256([]byte(testToken))
+
+	return &mcp.CallRequest{
+		Arguments: args,
+		AuthToken: hex.EncodeToString(tokenHash[:]), // The server expects the hash
+	}
 }

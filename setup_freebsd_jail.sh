@@ -1,53 +1,53 @@
 #!/bin/sh
 
-# Script pour configurer une jail FreeBSD minimale pour masaq-mcp-server
-# AVERTISSEMENT : Ce script doit être exécuté en tant que root.
+# Script to set up a minimal FreeBSD jail for masaq-mcp-server
+# WARNING: This script must be run as root.
 
 set -e
 
-# --- Variables de configuration ---
+# --- Configuration variables ---
 JAIL_NAME="mcp_server_jail"
 JAIL_PATH="/usr/local/jails/${JAIL_NAME}"
-JAIL_IP="192.168.1.200" # Choisissez une IP libre sur votre réseau local
+JAIL_IP="192.168.1.200" # Choose a free IP on your local network
 FREEBSD_VERSION=$(freebsd-version | cut -d'-' -f1,2)
 PROJECT_ROOT=$(realpath "$(dirname "$0")/../..")
 
-# --- Vérifications ---
+# --- Checks ---
 if [ "$(id -u)" -ne 0 ]; then
-   echo "Ce script doit être exécuté en tant que root."
+   echo "This script must be run as root."
    exit 1
 fi
 
 if [ ! -f "${PROJECT_ROOT}/masaq-mcp-server" ]; then
-    echo "Le binaire masaq-mcp-server n'a pas été trouvé à la racine du projet."
-    echo "Veuillez d'abord lancer ./build.sh"
+    echo "The masaq-mcp-server binary was not found at the project root."
+    echo "Please run ./build.sh first."
     exit 1
 fi
 
-echo "--- Configuration de la jail pour masaq-mcp-server ---"
+echo "--- Setting up jail for masaq-mcp-server ---"
 
-# --- Étape 1: Création du répertoire de la jail ---
-echo "[1/5] Création du répertoire de la jail : ${JAIL_PATH}"
+# --- Step 1: Creating the jail directory ---
+echo "[1/5] Creating jail directory: ${JAIL_PATH}"
 mkdir -p "${JAIL_PATH}"
 
-# --- Étape 2: Installation du système de base ---
-echo "[2/5] Téléchargement et extraction du système de base FreeBSD ${FREEBSD_VERSION}..."
+# --- Step 2: Installing the base system ---
+echo "[2/5] Downloading and extracting FreeBSD ${FREEBSD_VERSION} base system..."
 fetch "ftp://ftp.freebsd.org/pub/FreeBSD/releases/amd64/${FREEBSD_VERSION}/base.txz"
 tar -xvf base.txz -C "${JAIL_PATH}"
 rm base.txz
 
-# --- Étape 3: Configuration réseau de la jail ---
-echo "[3/5] Configuration du resolver DNS pour la jail..."
+# --- Step 3: Jail network configuration ---
+echo "[3/5] Configuring DNS resolver for the jail..."
 cp /etc/resolv.conf "${JAIL_PATH}/etc/"
 
-# --- Étape 4: Copie des fichiers de l'application ---
-echo "[4/5] Copie du binaire et des fichiers nécessaires dans la jail..."
+# --- Step 4: Copying application files ---
+echo "[4/5] Copying binary and necessary files into the jail..."
 mkdir -p "${JAIL_PATH}/opt/masaq-mcp-server"
 cp "${PROJECT_ROOT}/masaq-mcp-server" "${JAIL_PATH}/opt/masaq-mcp-server/"
 cp -R "${PROJECT_ROOT}/locale" "${JAIL_PATH}/opt/masaq-mcp-server/"
 
-# --- Étape 5: Configuration de la jail ---
-echo "[5/5] Ajout de la configuration dans /etc/jail.conf..."
+# --- Step 5: Jail configuration ---
+echo "[5/5] Adding configuration to /etc/jail.conf..."
 cat <<EOT >> /etc/jail.conf
 
 ${JAIL_NAME} {
@@ -57,30 +57,30 @@ ${JAIL_NAME} {
     ip4.addr = "${JAIL_IP}";
     exec.start = "/opt/masaq-mcp-server/masaq-mcp-server stdio";
     exec.stop = "/bin/sh /etc/rc.shutdown";
-    # Sécurité : restreindre ce que la jail peut faire
+    # Security: restrict what the jail can do
     allow.raw_sockets = 0;
     allow.sysvipc = 0;
     enforce_statfs = 2;
 
-    # Pour utiliser l'outil Docker, montez le socket Docker de l'hôte dans la jail.
-    # Ceci a des implications de sécurité importantes.
-    # Décommentez la ligne suivante si vous comprenez les risques :
+    # To use the Docker tool, mount the host's Docker socket into the jail.
+    # This has significant security implications.
+    # Uncomment the following line if you understand the risks:
     # mount += "/var/run/docker.sock ${JAIL_PATH}/var/run/docker.sock nullfs rw 0 0";
 }
 EOT
 
 echo ""
-echo "--- Configuration de la jail terminée ! ---"
+echo "--- Jail setup complete! ---"
 echo ""
-echo "Pour démarrer la jail, exécutez :"
-echo "  sudo service jail start ${JAIL_NAME}"
+echo "To start the jail, run:"
+echo "  service jail start ${JAIL_NAME}"
 echo ""
-echo "Pour vous connecter à la jail (pour le débogage) :"
-echo "  sudo jexec ${JAIL_NAME} /bin/csh"
+echo "To connect to the jail (for debugging):"
+echo "  jexec ${JAIL_NAME} /bin/csh"
 echo ""
-echo "Pour arrêter la jail :"
-echo "  sudo service jail stop ${JAIL_NAME}"
+echo "To stop the jail:"
+echo "  service jail stop ${JAIL_NAME}"
 echo ""
-echo "N'oubliez pas de configurer votre client Python pour qu'il se connecte au serveur"
-echo "qui s'exécute maintenant à l'intérieur de la jail (potentiellement via une redirection de port ou en configurant le client pour qu'il lance la jail)."
+echo "Remember that these commands must be run with root privileges."
+echo "The Python client will need to be configured to connect to the jail's IP: ${JAIL_IP}"
 echo ""

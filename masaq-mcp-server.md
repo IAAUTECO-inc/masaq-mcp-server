@@ -1,50 +1,51 @@
 #include <tunables/global>
 
 #
-# Profil AppArmor pour masaq-mcp-server
+# AppArmor profile for masaq-mcp-server
 #
-# Ce profil est une base de départ et doit être audité et durci
-# pour un environnement de production.
+# This profile is a starting point and should be audited and hardened
+# for a production environment.
 #
 
 # --- Configuration ---
-# Modifiez cette variable pour qu'elle pointe vers le chemin absolu
-# du répertoire racine de votre projet.
+# Modify this variable to point to the absolute path
+# of your project's root directory.
 @{PROJECT_PATH}=/home/user/masaq-mcp-server
 
 profile masaq-mcp-server @{PROJECT_PATH}/masaq-mcp-server {
-  # Inclure les abstractions de base pour un fonctionnement normal
+  # Include basic abstractions for normal operation
   #include <abstractions/base>
   #include <abstractions/golang>
   #include <abstractions/nameservice>
 
-  # Accès en lecture et exécution au binaire lui-même
+  # Read and execute access to the binary itself
   @{PROJECT_PATH}/masaq-mcp-server mr,
 
-  # Accès en lecture aux fichiers de traduction
-  @{PROJECT_PATH}/locale/*.json r,
+  # Read access to translation files
+  owner @{PROJECT_PATH}/fr.json r,
+  owner @{PROJECT_PATH}/en.json r,
 
-  # Accès en lecture/écriture au fichier de log d'audit
+  # Read/write access to the audit log file
   @{PROJECT_PATH}/audit.log rw,
 
-  # Autoriser l'exécution des commandes externes nécessaires aux outils.
-  # 'ix' permet d'hériter du profil de la commande si il existe.
-  # Pour une sécurité maximale, des profils dédiés devraient être créés pour ces binaires.
+  # Allow execution of external commands required by the tools.
+  # 'ix' allows inheriting the command's profile if it exists.
+  # For maximum security, dedicated profiles should be created for these binaries.
   /bin/ps ix,
   /bin/systemctl ix,
   /usr/sbin/aide ix,
   /bin/cat ix,
 
-  # Autoriser la lecture des logs dans les répertoires communs.
-  # Le client peut spécifier un chemin via une variable d'environnement,
-  # le profil AppArmor doit également autoriser cet accès.
+  # Allow reading logs in common directories.
+  # The client can specify a path via an environment variable,
+  # the AppArmor profile must also allow this access.
   /var/log/** r,
 
-  # Accès réseau pour l'outil PostgreSQL (connexion TCP sortante sur le port 5432)
-  # Pour une meilleure sécurité, restreindre à l'IP du serveur de base de données.
-  # Exemple : network tcp to 192.168.1.100:5432,
+  # Network access for the PostgreSQL tool (outbound TCP connection on port 5432)
+  # For better security, restrict to the database server's IP.
+  # Example: network tcp to 192.168.1.100:5432,
   network tcp,
 
-  # Autoriser la communication avec le socket Docker
+  # Allow communication with the Docker socket
   /var/run/docker.sock rw,
 }
