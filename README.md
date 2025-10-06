@@ -1,21 +1,65 @@
 # Masaq MCP Server
 
-Un serveur MCP (Model Context Protocol) orienté sécurité, conçu pour fonctionner sur les systèmes UNIX (*BSD, macOS) et GNU/Linux.
+A security-oriented MCP (Model Context Protocol) server, designed to run on UNIX (*BSD, macOS) and GNU/Linux systems.
 
-Ce projet est un fork de `github/github-mcp-server`, réorienté pour fournir aux agents IA des outils d'introspection et d'action sur le système local, dans un cadre sécurisé adhérant aux principes Zéro Trust et NIS2. Il est destiné à fonctionner de manière autonome (hors ligne) et à être contrôlé par des mécanismes de sandboxing natifs (AppArmor, Jails, pledge/unveil, etc.).
+This project is a fork of `github/github-mcp-server`, repurposed to provide AI agents with tools for introspection and action on the local system, within a secure framework adhering to Zero Trust and NIS2 principles. It is intended to operate autonomously (offline) and be controlled by native sandboxing mechanisms (AppArmor, Jails, pledge/unveil, etc.).
 
-## Objectifs
+## Goals
 
-- **Sécurité dès la conception**: Fournir une passerelle sécurisée pour les actions de l'IA sur un système, avec une authentification forte, un contrôle d'accès basé sur les rôles (RBAC) et une journalisation d'audit complète.
-- **Compatibilité UNIX**: Assurer un fonctionnement natif sur les systèmes Linux et BSD en utilisant les mécanismes de sécurité spécifiques à chaque OS.
-- **Autonomie**: Fonctionner sans connexion Internet, en s'appuyant sur des ressources locales (y compris de petits LLM pour l'analyse des commandes).
-- **Extensibilité**: Permettre l'ajout facile de nouveaux outils pour interagir avec les services système (par exemple, PostgreSQL, services systemd, etc.).
+- **Security by Design**: Provide a secure gateway for AI actions on a system, with strong authentication, Role-Based Access Control (RBAC), and comprehensive audit logging.
+- **UNIX Compatibility**: Ensure native operation on Linux and BSD systems by using OS-specific security mechanisms.
+- **Autonomy**: Operate without an internet connection, relying on local resources (including small LLMs for command analysis).
+- **Extensibility**: Allow for the easy addition of new tools to interact with system services (e.g., PostgreSQL, systemd services, etc.).
 
-## Cas d'utilisation
+## Use Cases
 
-- **Analyse de sécurité assistée par IA**: Permettre à un analyste SOC d'utiliser un agent IA pour lancer des analyses, vérifier des configurations ou analyser des journaux via le serveur MCP, sans exposer directement les systèmes cibles.
-- **Automatisation sécurisée**: Un développeur peut scripter des tâches de maintenance ou de déploiement via un client MCP Python, chaque action étant validée, journalisée et contenue dans un bac à sable (sandbox).
-- **Surveillance du système**: Fournir une interface (CLI ou GUI) aux administrateurs pour surveiller l'état du système et les actions effectuées via le serveur MCP.
+### 1. AI-Assisted Security Analysis
+
+A SOC (Security Operations Center) analyst uses an MCP client (like the provided Python client) to interact with an AI agent. The goal is to check the integrity of a web server without connecting to it directly.
+
+**Analyst's prompt to the AI:**
+> "Check the integrity of the web server's configuration files using the AIDE tool and summarize any detected changes."
+
+**Execution Flow:**
+1.  The client sends the request to the Masaq MCP server.
+2.  The server authenticates the analyst's token and verifies that their role (`auditor` or `admin`) authorizes them to use the `aide.check` tool.
+3.  The server executes the `aide --check` command within the sandbox (AppArmor, Jail, etc.).
+4.  The result is captured and returned to the AI agent.
+5.  The AI analyzes the AIDE report, identifies modified files, and generates a summary for the analyst.
+6.  All actions are recorded in the audit log (`audit.log`).
+
+### 2. Secure Automation of Maintenance Tasks
+
+A system administrator wants to automate the restart of a Docker container that is consuming too much memory, but only after validation.
+
+**Workflow :**
+1.  An external monitoring script detects high memory consumption from the `webapp-prod` container.
+2.  The script, via an MCP client, calls the `system.list_processes` tool to get the list of processes.
+3.  The result is sent to a local LLM via the MCP server to identify the culprit process.
+4.  If the process is identified as the `webapp-prod` container, the script requests validation from the administrator.
+5.  After confirmation, the script calls the `docker.restart_container` tool with the container ID. The MCP server, after RBAC validation, executes the action.
+
+### Request Sequence Diagram
+
+This diagram illustrates how the server acts as a trusted intermediary, applying security policies before executing an action on the system.
+
+```mermaid
+sequenceDiagram
+    participant Analyst
+    participant Client MCP
+    participant Masaq MCP Server
+    participant OS (Sandbox)
+
+    Analyst->>Client MCP: Initiates a task (e.g., "analyze logs")
+    Client MCP->>Masaq MCP Server: RPC call with authentication token
+    Masaq MCP Server->>Masaq MCP Server: 1. Validate token and role (RBAC)
+    Masaq MCP Server->>Masaq MCP Server: 2. Check if role is allowed to use the requested tool
+    Masaq MCP Server->>OS (Sandbox): 3. Execute system command (e.g., cat /var/log/syslog)
+    OS (Sandbox)-->>Masaq MCP Server: Return result (log content)
+    Masaq MCP Server->>Masaq MCP Server: 4. Log action in audit.log
+    Masaq MCP Server-->>Client MCP: Return result to AI agent
+    Client MCP-->>Analyst: Display AI summary
+```
 
 ----
 ---
