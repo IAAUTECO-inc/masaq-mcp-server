@@ -8,17 +8,15 @@ import (
 
 	"github.com/github/github-mcp-server/pkg/mcp"
 	"github.com/github/github-mcp-server/pkg/server"
-	"github.com/github/github-mcp-server/pkg/translations"
 	"github.com/invopop/jsonschema"
 )
 
 // GetAppArmorStatus retrieves the status of the AppArmor service.
 // This is a Linux-specific tool.
 func GetAppArmorStatus(th *server.ToolHandler) (mcp.Tool, mcp.ToolHandler) {
-	t, _ := translations.TranslationHelper()
 	return mcp.Tool{
 			Name:        "security_getAppArmorStatus",
-			Description: t("TOOL_GET_APPARMOR_STATUS_DESCRIPTION", "Retrieves the status of the AppArmor service. Returns an error if not on Linux or if AppArmor is not installed."),
+			Description: "Retrieves the status of the AppArmor service. Returns an error if not on Linux or if AppArmor is not installed.",
 			InputSchema: jsonschema.Reflect(&mcp.EmptyInput{}),
 		},
 		func(ctx context.Context, request mcp.ToolRequest) (*mcp.ToolResponse, error) {
