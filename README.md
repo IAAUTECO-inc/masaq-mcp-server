@@ -74,26 +74,26 @@ sequenceDiagram
 
 ### Installation
 
-1.  **Make the build script executable:**
+1.  **Rendre le script de build exécutable :**
     ```bash
     chmod +x build.sh
     ```
 
-2.  **Run the build script:**
-    This script will compile the Go server and install the Python dependencies in a virtual environment.
+2.  **Lancer le script de build :**
+    Ce script compile le serveur Go et installe les dépendances Python dans un environnement virtuel.
     ```bash
     ./build.sh
     ```
 
 ### Execution
 
-1.  **Activate the virtual environment:**
+1.  **Activer l'environnement virtuel :**
     ```bash
     source venv/bin/activate
     ```
 
-2.  **Launch the GUI client:**
-    The client will automatically start the compiled server binary.
+2.  **Lancer le client graphique :**
+    Le client démarrera automatiquement le binaire du serveur compilé.
     ```bash
     python3 client.py
     ```
@@ -101,7 +101,7 @@ sequenceDiagram
 3.  **(Optional) Exit the virtual environment:**
     When you are done, you can deactivate the environment.
     ```bash
-    deactivate
+    deactivate # Lorsque vous avez terminé
     ```
 
 ### Authentication and RBAC

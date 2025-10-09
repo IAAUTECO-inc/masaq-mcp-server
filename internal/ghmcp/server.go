@@ -3,19 +3,19 @@ package ghmcp
 import (
 	"context"
 	"fmt"
-t	"log"
 	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 
-	"github.com/github/github-mcp-server/pkg/audit"
-	mcplog "github.com/github/github-mcp-server/pkg/log"
-	"github.com/github/github-mcp-server/pkg/rbac"
-	"github.com/github/github-mcp-server/pkg/system"
-	"github.com/github/github-mcp-server/pkg/toolsets"
-	"github.com/github/github-mcp-server/pkg/translations"
+	"masaq-mcp-server/pkg/audit"
+	mcplog "masaq-mcp-server/pkg/log"
+	"masaq-mcp-server/pkg/rbac"
+	"masaq-mcp-server/pkg/system"
+	"masaq-mcp-server/pkg/toolsets"
+	"masaq-mcp-server/pkg/translations"
+
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )
@@ -42,16 +42,45 @@ type MCPServerConfig struct {
 	ContentWindowSize int
 }
 
-const stdioServerLogPrefix = "stdioserver"
+func wrapToolsets(tsg *toolsets.ToolsetGroup, rbacManager *rbac.Manager, auditLogger *audit.Logger, getRole func() string) {
+	for _, toolset := range tsg.Toolsets {
+		for _, tool := range toolset.GetAvailableTools() {
+			originalRun := tool.Handler
+			toolName := tool.Tool.Name // Capture tool name
 
-func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
-	// Load RBAC manager
-	rbacManager, err := rbac.NewManager("rbac.json")
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize rbac manager: %w", err)
+			tool.Handler = func(ctx context.Context, request mcp.ToolRequest) (*mcp.ToolResponse, error) {
+				currentRole := getRole()
+				// RBAC Check
+				if !rbacManager.Can(currentRole, toolName) {
+					err := fmt.Errorf("access denied: role '%s' is not permitted to use tool '%s'", currentRole, toolName)
+					// Log the denied access attempt
+					_ = auditLogger.Log(currentRole, toolName, request.Arguments, err.Error(), "DENIED")
+					return mcp.NewToolResultError(err.Error()), nil
+				}
+
+				result, err := originalRun(ctx, request)
+				if err != nil {
+					// Log failure
+					_ = auditLogger.Log(currentRole, toolName, request.Arguments, err.Error(), "FAILURE")
+					return result, err
+				}
+
+				var resultText string
+				if result != nil && len(result.Content) > 0 {
+					if textContent, ok := result.Content[0].(mcp.TextContent); ok {
+						resultText = textContent.Text
+					}
+				}
+
+				// Log success
+				_ = auditLogger.Log(currentRole, toolName, request.Arguments, resultText, "SUCCESS")
+				return result, nil
+			}
+		}
 	}
+}
 
-	// Parse tokens from env var MASAQ_TOKENS="admin:token1,auditor:token2"
+func parseTokenRoles() (map[string]string, error) {
 	tokenRoleMap := make(map[string]string)
 	tokensEnv := os.Getenv("MASAQ_TOKENS")
 	if tokensEnv == "" {
@@ -74,6 +103,21 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 			}
 		}
 	}
+	return tokenRoleMap, nil
+}
+
+const stdioServerLogPrefix = "stdioserver"
+
+func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
+	// Load RBAC manager
+	rbacManager, err := rbac.NewManager("rbac.json")
+	if err != nil {
+		return nil, fmt.Errorf("failed to initialize rbac manager: %w", err)
+	}
+	tokenRoleMap, err := parseTokenRoles()
+	if err != nil {
+		return nil, err
+	}
 
 	var currentRole string // This holds the role for the current session. Acceptable for stdio server.
 
@@ -88,13 +132,14 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 		role, ok := tokenRoleMap[clientToken]
 		if !ok {
 			// This is a critical security failure. We will panic to ensure the server process terminates immediately.
-			log.Panic("FATAL: Client authentication failed. Invalid token.")
+			slog.Error("FATAL: Client authentication failed. Invalid token.")
+			panic("FATAL: Client authentication failed. Invalid token.")
 		}
 
 		slog.Info("Client authenticated successfully.", "role", role)
 		currentRole = role
 	}
-	
+
 	hooks := &server.Hooks{
 		OnBeforeInitialize: []server.OnBeforeInitializeFunc{authHook},
 	}
@@ -112,43 +157,19 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 
 	// This is where we pivot from a GitHub server to a local system security server.
 	// We create our own ToolsetGroup and add our custom toolsets.
-	tsg := toolsets.NewToolsetGroup(cfg.Translator)
-	tsg.Add(system.SecurityToolset(cfg.Translator))
-	tsg.Add(system.SystemToolset(cfg.Translator))
-	tsg.Add(system.PostgresToolset(cfg.Translator))
-	tsg.Add(system.LLMToolset(cfg.Translator))
-	tsg.Add(system.FilesystemToolset(cfg.Translator))
-	tsg.Add(system.DockerToolset(cfg.Translator))
-	tsg.Add(system.AuditToolset(cfg.Translator))
+	tsg := toolsets.NewToolsetGroup(cfg.ReadOnly)
+	tsg.AddToolset(system.SecurityToolset(cfg.Translator))
+	tsg.AddToolset(system.SystemToolset(cfg.Translator))
+	tsg.AddToolset(system.PostgresToolset(cfg.Translator))
+	tsg.AddToolset(system.LLMToolset(cfg.Translator))
+	tsg.AddToolset(system.FilesystemToolset(cfg.Translator))
+	tsg.AddToolset(system.DockerToolset(cfg.Translator))
+	tsg.AddToolset(system.AuditToolset(cfg.Translator))
 
 	// Wrap all tool runs with the audit logger and RBAC check
-	for _, toolset := range tsg.Toolsets {
-		for _, tool := range toolset.Tools {
-			originalRun := tool.Run
-			toolName := tool.Name // Capture tool name
-			tool.Run = func(ctx context.Context, input any) (string, error) { // This is the new wrapped Run function
-				// RBAC Check
-				if !rbacManager.Can(currentRole, toolName) {
-					err := fmt.Errorf("access denied: role '%s' is not permitted to use tool '%s'", currentRole, toolName)
-					// Log the denied access attempt
-					_ = auditLogger.Log(currentRole, toolName, input, err.Error(), "DENIED")
-					return "", err
-				}
+	wrapToolsets(tsg, rbacManager, auditLogger, func() string { return currentRole })
 
-				result, err := originalRun(ctx, input)
-				if err != nil {
-					// Log failure
-					_ = auditLogger.Log(currentRole, toolName, input, err.Error(), "FAILURE")
-					return result, err
-				}
-				// Log success
-				_ = auditLogger.Log(currentRole, toolName, input, "Execution successful", "SUCCESS")
-				return result, nil
-			}
-		}
-	}
-
-	err := tsg.EnableToolsets(enabledToolsets)
+	err = tsg.EnableToolsets(enabledToolsets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to enable toolsets: %w", err)
 	}
@@ -160,19 +181,7 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 }
 
 type StdioServerConfig struct {
-	// Version of the server
-	Version string
-
-	// EnabledToolsets is a list of toolsets to enable
-	// See: https://github.com/github/github-mcp-server?tab=readme-ov-file#tool-configuration
-	EnabledToolsets []string
-
-	// Whether to enable dynamic toolsets
-	// See: https://github.com/github/github-mcp-server?tab=readme-ov-file#dynamic-tool-discovery
-	DynamicToolsets bool
-
-	// ReadOnly indicates if we should only register read-only tools
-	ReadOnly bool
+	MCPServerConfig
 
 	// ExportTranslations indicates if we should export translations
 	// See: https://github.com/github/github-mcp-server?tab=readme-ov-file#i18n--overriding-descriptions
@@ -183,9 +192,6 @@ type StdioServerConfig struct {
 
 	// Path to the log file if not stderr
 	LogFilePath string
-
-	// Content window size
-	ContentWindowSize int
 }
 
 // RunStdioServer is not concurrent safe.
@@ -204,14 +210,7 @@ func RunStdioServer(cfg StdioServerConfig) error {
 
 	t, dumpTranslations := translations.TranslationHelper()
 
-	ghServer, err := NewMCPServer(MCPServerConfig{
-		Version:           cfg.Version,
-		EnabledToolsets:   cfg.EnabledToolsets,
-		DynamicToolsets:   cfg.DynamicToolsets,
-		ReadOnly:          cfg.ReadOnly,
-		Translator:        t,
-		ContentWindowSize: cfg.ContentWindowSize,
-	})
+	ghServer, err := NewMCPServer(cfg.MCPServerConfig)
 	if err != nil {
 		return fmt.Errorf("failed to create MCP server: %w", err)
 	}
@@ -233,8 +232,7 @@ func RunStdioServer(cfg StdioServerConfig) error {
 	}
 	logger := slog.New(slogHandler)
 	logger.Info("starting server", "version", cfg.Version, "dynamicToolsets", cfg.DynamicToolsets, "readOnly", cfg.ReadOnly)
-	stdLogger := log.New(logOutput, stdioServerLogPrefix, 0)
-	stdioServer.SetErrorLogger(stdLogger)
+	stdioServer.SetErrorLogger(slog.NewLogLogger(slogHandler, slog.LevelError))
 
 	if cfg.ExportTranslations {
 		// Once server is initialized, all translations are loaded
@@ -269,160 +267,4 @@ func RunStdioServer(cfg StdioServerConfig) error {
 	}
 
 	return nil
-}
-
-type apiHost struct {
-	baseRESTURL *url.URL
-	graphqlURL  *url.URL
-	uploadURL   *url.URL
-	rawURL      *url.URL
-}
-
-func newDotcomHost() (apiHost, error) {
-	baseRestURL, err := url.Parse("https://api.github.com/")
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse dotcom REST URL: %w", err)
-	}
-
-	gqlURL, err := url.Parse("https://api.github.com/graphql")
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse dotcom GraphQL URL: %w", err)
-	}
-
-	uploadURL, err := url.Parse("https://uploads.github.com")
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse dotcom Upload URL: %w", err)
-	}
-
-	rawURL, err := url.Parse("https://raw.githubusercontent.com/")
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse dotcom Raw URL: %w", err)
-	}
-
-	return apiHost{
-		baseRESTURL: baseRestURL,
-		graphqlURL:  gqlURL,
-		uploadURL:   uploadURL,
-		rawURL:      rawURL,
-	}, nil
-}
-
-func newGHECHost(hostname string) (apiHost, error) {
-	u, err := url.Parse(hostname)
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse GHEC URL: %w", err)
-	}
-
-	// Unsecured GHEC would be an error
-	if u.Scheme == "http" {
-		return apiHost{}, fmt.Errorf("GHEC URL must be HTTPS")
-	}
-
-	restURL, err := url.Parse(fmt.Sprintf("https://api.%s/", u.Hostname()))
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse GHEC REST URL: %w", err)
-	}
-
-	gqlURL, err := url.Parse(fmt.Sprintf("https://api.%s/graphql", u.Hostname()))
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse GHEC GraphQL URL: %w", err)
-	}
-
-	uploadURL, err := url.Parse(fmt.Sprintf("https://uploads.%s", u.Hostname()))
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse GHEC Upload URL: %w", err)
-	}
-
-	rawURL, err := url.Parse(fmt.Sprintf("https://raw.%s/", u.Hostname()))
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse GHEC Raw URL: %w", err)
-	}
-
-	return apiHost{
-		baseRESTURL: restURL,
-		graphqlURL:  gqlURL,
-		uploadURL:   uploadURL,
-		rawURL:      rawURL,
-	}, nil
-}
-
-func newGHESHost(hostname string) (apiHost, error) {
-	u, err := url.Parse(hostname)
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse GHES URL: %w", err)
-	}
-
-	restURL, err := url.Parse(fmt.Sprintf("%s://%s/api/v3/", u.Scheme, u.Hostname()))
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse GHES REST URL: %w", err)
-	}
-
-	gqlURL, err := url.Parse(fmt.Sprintf("%s://%s/api/graphql", u.Scheme, u.Hostname()))
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse GHES GraphQL URL: %w", err)
-	}
-
-	uploadURL, err := url.Parse(fmt.Sprintf("%s://%s/api/uploads/", u.Scheme, u.Hostname()))
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse GHES Upload URL: %w", err)
-	}
-	rawURL, err := url.Parse(fmt.Sprintf("%s://%s/raw/", u.Scheme, u.Hostname()))
-	if err != nil {
-		return apiHost{}, fmt.Errorf("failed to parse GHES Raw URL: %w", err)
-	}
-
-	return apiHost{
-		baseRESTURL: restURL,
-		graphqlURL:  gqlURL,
-		uploadURL:   uploadURL,
-		rawURL:      rawURL,
-	}, nil
-}
-
-// Note that this does not handle ports yet, so development environments are out.
-func parseAPIHost(s string) (apiHost, error) {
-	if s == "" {
-		return newDotcomHost()
-	}
-
-	u, err := url.Parse(s)
-	if err != nil {
-		return apiHost{}, fmt.Errorf("could not parse host as URL: %s", s)
-	}
-
-	if u.Scheme == "" {
-		return apiHost{}, fmt.Errorf("host must have a scheme (http or https): %s", s)
-	}
-
-	if strings.HasSuffix(u.Hostname(), "github.com") {
-		return newDotcomHost()
-	}
-
-	if strings.HasSuffix(u.Hostname(), "ghe.com") {
-		return newGHECHost(s)
-	}
-
-	return newGHESHost(s)
-}
-
-type userAgentTransport struct {
-	transport http.RoundTripper
-	agent     string
-}
-
-func (t *userAgentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-	req.Header.Set("User-Agent", t.agent)
-	return t.transport.RoundTrip(req)
-}
-
-type bearerAuthTransport struct {
-	transport http.RoundTripper
-	token     string
-}
-
-func (t *bearerAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-	req.Header.Set("Authorization", "Bearer "+t.token)
-	return t.transport.RoundTrip(req)
 }

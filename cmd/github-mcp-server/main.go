@@ -1,13 +1,13 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strings"
 
 	"masaq-mcp-server/internal/ghmcp"
-	"masaq-mcp-server/pkg/system"
+
+	"github.com/github/github-mcp-server/pkg/system"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
@@ -42,16 +42,17 @@ var (
 				return fmt.Errorf("failed to unmarshal toolsets: %w", err)
 			}
 
-			stdioServerConfig := ghmcp.StdioServerConfig{
-				Version:              version,
-				Token:                authToken,
-				EnabledToolsets:      enabledToolsets,
-				DynamicToolsets:      viper.GetBool("dynamic_toolsets"),
-				ReadOnly:             viper.GetBool("read-only"),
+			stdioServerConfig := &ghmcp.StdioServerConfig{
+				MCPServerConfig: ghmcp.MCPServerConfig{
+					Version:           version,
+					EnabledToolsets:   enabledToolsets,
+					DynamicToolsets:   viper.GetBool("dynamic_toolsets"),
+					ReadOnly:          viper.GetBool("read-only"),
+					ContentWindowSize: viper.GetInt("content-window-size"),
+				},
 				ExportTranslations:   viper.GetBool("export-translations"),
 				EnableCommandLogging: viper.GetBool("enable-command-logging"),
 				LogFilePath:          viper.GetString("log-file"),
-				ContentWindowSize:    viper.GetInt("content-window-size"),
 			}
 			return ghmcp.RunStdioServer(stdioServerConfig)
 		},

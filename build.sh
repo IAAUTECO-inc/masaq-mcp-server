@@ -26,7 +26,7 @@ echo "Dependencies found."
 
 # --- Step 2: Compiling the Go server ---
 echo "[2/4] Compiling the Go server..."
-go build -o masaq-mcp-server ./cmd/masaq-mcp-server
+go build -o masaq-mcp-server ./cmd/github-mcp-server
 echo "Go server compiled successfully -> ./masaq-mcp-server"
 
 # --- Step 3: Preparing the Python environment ---
@@ -42,8 +42,12 @@ fi
 
 source $VENV_DIR/bin/activate
 
-echo "[4/4] Installation des dépendances Python depuis requirements.txt..."
-pip install -r requirements.txt
+echo "[4/4] Installing Python dependencies from requirements.txt..."
+if [ -f "requirements.txt" ]; then
+    pip install -r requirements.txt
+else
+    echo "WARNING: requirements.txt not found. Skipping Python dependency installation."
+fi
 
 deactivate
 

@@ -57,7 +57,7 @@
         "task_failed": "ERREUR: La tâche a échoué : {0}"
     },
     "workflows": {
-        "manual_process_analysis_start": "Démarrage du workflow 'Analyse des processus'...",
+        "analyze_processes_start": "Démarrage du workflow 'Analyse des processus'...",
         "auto_process_refresh_start": "Auto-refresh des processus...",
         "log_summary_start": "Démarrage du workflow 'Résumé de log' pour {0}...",
         "aide_check_start": "Lancement de la vérification d'intégrité AIDE...",
@@ -76,12 +76,13 @@
         "services_list_received": "Liste des services reçue. Mise à jour du tableau...",
         "docker_list_received": "Liste des conteneurs Docker reçue. Mise à jour du tableau...",
         "llm_analysis_received": "Analyse du LLM reçue.",
-        "llm_identified_process": "IA a identifié le processus le plus gourmand : {0}",
+        "llm_result_display": "Résultat de l'IA : {0}",
         "auto_process_list_received": "Liste des processus (auto) reçue.",
         "log_content_received": "Contenu du log récupéré. Envoi au LLM pour résumé...",
         "log_extract_header": "--- Extrait du Log ---\n",
         "log_summary_separator": "\n====================\n",
         "ai_summary_header": "--- Résumé par l'IA ---\n",
+        "ai_analysis_header": "--- Analyse par l'IA ---\n",
         "llm_summary_received": "Résumé du LLM reçu.",
         "llm_response_received": "Réponse de l'IA reçue.",
         "decode_process_list_error": "Impossible de décoder la liste des processus.",

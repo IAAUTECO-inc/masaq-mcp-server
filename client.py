@@ -2,13 +2,14 @@
 import sys
 import json
 import os
-import subprocess
-import secrets
 import time
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Optional, List
+
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QTextEdit, QStatusBar, QLabel, QTableWidget, QTableWidgetItem,
-    QHeaderView, QTabWidget, QFileDialog, QLineEdit
+    QHeaderView, QTabWidget, QFileDialog
 )
 from PyQt6.QtCore import QThread, QObject, pyqtSignal, pyqtSlot, QTimer
 
@@ -43,6 +44,20 @@ class Worker(QObject):
         finally:
             self.finished.emit()
 
+# --- Data class for defining a workflow ---
+@dataclass
+class Workflow:
+    name: str
+    button: QPushButton
+    target_tab: QWidget
+    initial_tool: str
+    initial_args: Dict = field(default_factory=dict)
+    result_handler: Callable = None
+    requires_file_dialog: bool = False
+    file_dialog_title: str = ""
+    file_dialog_filter: str = ""
+    llm_follow_up_task: Optional[str] = None
+
 # La fenêtre principale de notre application
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -58,16 +73,16 @@ class MainWindow(QMainWindow):
         # --- Zone de contrôle (haut) ---
         control_widget = QWidget()
         control_layout = QHBoxLayout(control_widget)
-        self.label = QLabel(i18n.get_text("controls.workflows_label"))
+        self.workflows_label = QLabel(i18n.get_text("controls.workflows_label"))
         self.btn_analyze_processes = QPushButton(i18n.get_text("controls.analyze_processes_btn"))
         self.btn_summarize_log = QPushButton(i18n.get_text("controls.summarize_log_btn"))
         self.btn_check_aide = QPushButton(i18n.get_text("controls.check_aide_btn"))
         self.btn_list_services = QPushButton(i18n.get_text("controls.list_services_btn"))
         self.btn_list_docker = QPushButton(i18n.get_text("controls.list_docker_btn"))
         self.btn_verify_audit = QPushButton(i18n.get_text("controls.verify_audit_btn"))
-        self.btn_toggle_auto_refresh = QPushButton(i18n.get_text("controls.start_auto_refresh_btn"))
+        self.btn_toggle_auto_refresh = QPushButton(i18n.get_text("controls.start_auto_refresh_btn")) # This one is special, not a standard workflow
         self.btn_toggle_auto_refresh.setCheckable(True)
-        control_layout.addWidget(self.label)
+        control_layout.addWidget(self.workflows_label)
         control_layout.addWidget(self.btn_analyze_processes)
         control_layout.addWidget(self.btn_summarize_log)
         control_layout.addWidget(self.btn_check_aide)
@@ -76,6 +91,8 @@ class MainWindow(QMainWindow):
         control_layout.addWidget(self.btn_verify_audit)
         control_layout.addStretch()
         control_layout.addWidget(self.btn_toggle_auto_refresh)
+
+        self.workflow_buttons = [self.btn_analyze_processes, self.btn_summarize_log, self.btn_check_aide, self.btn_list_services, self.btn_list_docker, self.btn_verify_audit]
         
         # --- Zone d'affichage (onglets) ---
         self.tabs = QTabWidget()
@@ -105,16 +122,6 @@ class MainWindow(QMainWindow):
 
         self.setStatusBar(QStatusBar(self))
 
-        # --- Connexions ---
-        self.btn_analyze_processes.clicked.connect(self.run_manual_process_analysis)
-        self.btn_summarize_log.clicked.connect(self.run_log_summary_workflow)
-        self.btn_toggle_auto_refresh.toggled.connect(self.toggle_process_auto_refresh)
-        self.btn_check_aide.clicked.connect(self.run_aide_check_workflow)
-        self.btn_list_services.clicked.connect(self.run_list_services_workflow)
-        self.btn_list_docker.clicked.connect(self.run_list_docker_workflow)
-        self.docker_tab.action_requested.connect(self.handle_docker_action)
-        self.btn_verify_audit.clicked.connect(self.run_verify_audit_workflow)
-
         # Connexion des signaux depuis l'onglet de chat
         self.ai_chat_tab.send_chat_signal.connect(self.run_ai_chat)
         self.ai_chat_tab.clear_context_signal.connect(self.clear_ai_chat_context)
@@ -125,13 +132,75 @@ class MainWindow(QMainWindow):
         self.ai_conversation_history = []
         self.last_workflow_context = None
         self.worker_thread = None
+        self.workflows: Dict[str, Workflow] = {}
 
         # --- Timer for auto-refresh ---
         self.process_refresh_timer = QTimer(self)
         self.process_refresh_timer.setInterval(10000)  # 10 seconds
         self.process_refresh_timer.timeout.connect(self.run_auto_process_refresh)
 
+        self.setup_workflows()
+        self.connect_signals()
+
         self.start_mcp_client()
+
+    def setup_workflows(self):
+        self.workflows = {
+            "analyze_processes": Workflow(
+                name="analyze_processes",
+                button=self.btn_analyze_processes,
+                target_tab=self.process_tab,
+                initial_tool="system_listProcesses",
+                result_handler=self.handle_process_list_result,
+                llm_follow_up_task="From the following JSON list of processes, identify the process (by name and PID) that uses the most CPU. Respond with only the name and PID."
+            ),
+            "summarize_log": Workflow(
+                name="summarize_log",
+                button=self.btn_summarize_log,
+                target_tab=self.log_summary_tab,
+                initial_tool="filesystem_readLogTail",
+                result_handler=self.handle_log_tail_result,
+                requires_file_dialog=True,
+                file_dialog_title=i18n.get_text("dialogs.select_log_file_title"),
+                file_dialog_filter=i18n.get_text("dialogs.log_files_filter"),
+                llm_follow_up_task="Summarize the following log entries in one or two sentences, focusing on the most critical events."
+            ),
+            "check_aide": Workflow(
+                name="check_aide",
+                button=self.btn_check_aide,
+                target_tab=self.aide_report_tab,
+                initial_tool="security_checkAideIntegrity",
+                result_handler=self.handle_aide_check_result
+            ),
+            "list_services": Workflow(
+                name="list_services",
+                button=self.btn_list_services,
+                target_tab=self.services_tab,
+                initial_tool="services_listSystemdServices",
+                result_handler=self.handle_list_services_result
+            ),
+            "list_docker": Workflow(
+                name="list_docker",
+                button=self.btn_list_docker,
+                target_tab=self.docker_tab,
+                initial_tool="docker_listContainers",
+                result_handler=self.handle_list_docker_result
+            ),
+            "verify_audit": Workflow(
+                name="verify_audit",
+                button=self.btn_verify_audit,
+                target_tab=self.audit_log_tab,
+                initial_tool="audit_getAndVerifyLog",
+                result_handler=self.handle_verify_audit_result
+            ),
+        }
+
+    def connect_signals(self):
+        for workflow in self.workflows.values():
+            workflow.button.clicked.connect(lambda checked=False, w=workflow: self.run_workflow(w))
+
+        self.btn_toggle_auto_refresh.toggled.connect(self.toggle_process_auto_refresh)
+        self.docker_tab.action_requested.connect(self.handle_docker_action)
 
     def start_mcp_client(self):
         if self.client: return True
@@ -164,50 +233,53 @@ class MainWindow(QMainWindow):
         self.raw_logs_tab.append(i18n.get_text("messages.log_with_time", time.strftime('%H:%M:%S'), message))
         self.statusBar().showMessage(message, 5000)
 
-    def run_manual_process_analysis(self):
+    def set_workflow_buttons_enabled(self, enabled: bool):
+        for button in self.workflow_buttons:
+            button.setEnabled(enabled)
+
+    def run_workflow(self, workflow: Workflow):
         if not self.client:
             self.log_message(i18n.get_text("messages.client_not_started"))
             if not self.start_mcp_client():
                 return
 
-        self.log_message(i18n.get_text("workflows.manual_process_analysis_start"))
-        self.btn_analyze_processes.setEnabled(False)
-        self.tabs.setCurrentWidget(self.process_tab) # Afficher l'onglet des processus
-        self.run_task("system_listProcesses", {}, self.handle_manual_process_result)
+        args = workflow.initial_args.copy()
+
+        if workflow.requires_file_dialog:
+            file_path, _ = QFileDialog.getOpenFileName(self, workflow.file_dialog_title, "", workflow.file_dialog_filter)
+            if not file_path:
+                self.log_message(i18n.get_text("messages.operation_cancelled"))
+                return
+            
+            if workflow.name == "summarize_log":
+                # Special handling for log summary to set whitelist and args
+                log_dir = os.path.dirname(file_path)
+                self.client.env["MASAQ_LOG_DIRECTORY_WHITELIST"] = log_dir
+                args.update({"path": file_path, "lines": 50})
+
+        self.log_message(i18n.get_text(f"workflows.{workflow.name}_start", *([file_path] if 'file_path' in locals() else [])))
+        self.set_workflow_buttons_enabled(False)
+        self.tabs.setCurrentWidget(workflow.target_tab)
+        
+        if workflow.target_tab in [self.log_summary_tab, self.aide_report_tab]:
+            workflow.target_tab.clear()
+        
+        if workflow.name == "check_aide":
+             self.aide_report_tab.append(f"<i>{i18n.get_text('workflows.aide_check_warning')}</i>\n")
+
+        # The result handler is now a generic one that takes the workflow object
+        self.run_task(workflow.initial_tool, args, lambda tool, res, w=workflow: self.handle_workflow_result(w, tool, res))
 
     def run_auto_process_refresh(self):
         if not self.client:
             self.log_message(i18n.get_text("messages.client_not_started"))
             if not self.start_mcp_client():
                 return
-
+        
         self.log_message(i18n.get_text("workflows.auto_process_refresh_start"))
         self.tabs.setCurrentWidget(self.process_tab)
         # Use a separate handler for auto-refresh to avoid triggering the LLM
         self.run_task("system_listProcesses", {}, self.handle_auto_process_result)
-
-    def run_log_summary_workflow(self):
-        if not self.client:
-            self.log_message(i18n.get_text("messages.client_not_started"))
-            if not self.start_mcp_client():
-                return
-
-        file_path, _ = QFileDialog.getOpenFileName(self, i18n.get_text("dialogs.select_log_file_title"), "", i18n.get_text("dialogs.log_files_filter"))
-        
-        if not file_path:
-            self.log_message(i18n.get_text("messages.operation_cancelled"))
-            return
-
-        self.log_message(i18n.get_text("workflows.log_summary_start", file_path))
-        self.btn_summarize_log.setEnabled(False)
-        self.tabs.setCurrentWidget(self.log_summary_tab)
-        self.log_summary_tab.clear()
-
-        # Set the whitelist directory for the server process
-        log_dir = os.path.dirname(file_path)
-        self.client.env["MASAQ_LOG_DIRECTORY_WHITELIST"] = log_dir
-        
-        self.run_task("filesystem_readLogTail", {"path": file_path, "lines": 50}, self.handle_log_summary_result)
 
     @pyqtSlot(str)
     def run_ai_chat(self, user_text):
@@ -237,41 +309,7 @@ class MainWindow(QMainWindow):
         self.ai_conversation_history.append({"role": "user", "content": user_text})
 
         # We use the 'task' parameter for the user's question.
-        self.run_task("llm_analyzeText", {"text": "", "task": final_task}, self.handle_ai_chat_result)
-
-    def run_aide_check_workflow(self):
-        if not self.client:
-            self.log_message(i18n.get_text("messages.client_not_started"))
-            return
-
-        self.log_message(i18n.get_text("workflows.aide_check_start"))
-        self.btn_check_aide.setEnabled(False)
-        self.tabs.setCurrentWidget(self.aide_report_tab)
-        self.aide_report_tab.clear()
-        self.aide_report_tab.append(f"<i>{i18n.get_text('workflows.aide_check_warning')}</i>\n")
-
-        # This handler is specific to the AIDE check result
-        self.run_task("security_checkAideIntegrity", {}, self.handle_aide_check_result)
-
-    def run_list_services_workflow(self):
-        if not self.client:
-            self.log_message(i18n.get_text("messages.client_not_started"))
-            return
-
-        self.log_message(i18n.get_text("workflows.list_services_start"))
-        self.btn_list_services.setEnabled(False)
-        self.tabs.setCurrentWidget(self.services_tab)
-        self.run_task("services_listSystemdServices", {}, self.handle_list_services_result)
-
-    def run_list_docker_workflow(self):
-        if not self.client:
-            self.log_message(i18n.get_text("messages.client_not_started"))
-            return
-
-        self.log_message(i18n.get_text("workflows.list_docker_start"))
-        self.btn_list_docker.setEnabled(False)
-        self.tabs.setCurrentWidget(self.docker_tab)
-        self.run_task("docker_listContainers", {}, self.handle_list_docker_result)
+        self.run_task("llm_analyzeText", {"text": "", "task": final_task}, self.handle_llm_result)
 
     @pyqtSlot(str, str)
     def handle_docker_action(self, action, container_id):
@@ -293,16 +331,6 @@ class MainWindow(QMainWindow):
 
         self.run_task(tool_name, {"containerID": container_id}, self.handle_docker_action_result)
 
-    def run_verify_audit_workflow(self):
-        if not self.client:
-            self.log_message(i18n.get_text("messages.client_not_started"))
-            return
-
-        self.log_message(i18n.get_text("workflows.verify_audit_start"))
-        self.btn_verify_audit.setEnabled(False)
-        self.tabs.setCurrentWidget(self.audit_log_tab)
-        self.run_task("audit_getAndVerifyLog", {}, self.handle_verify_audit_result)
-
     def clear_ai_chat_context(self):
         """Efface le contexte de conversation de l'IA."""
         self.last_workflow_context = None
@@ -321,121 +349,105 @@ class MainWindow(QMainWindow):
             self.btn_toggle_auto_refresh.setText(i18n.get_text("controls.start_auto_refresh_btn"))
             self.log_message(i18n.get_text("messages.auto_refresh_stopped"))
 
-    def handle_manual_process_result(self, tool_name, result_json):
+    def finalize_workflow(self, workflow_content: str):
+        self.last_workflow_context = workflow_content
+        self.log_message(i18n.get_text("chat.context_set_msg"))
+        self.set_workflow_buttons_enabled(True)
+
+    def handle_workflow_result(self, workflow: Workflow, tool_name: str, result_json: str):
         self.raw_logs_tab.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
         result_data = json.loads(result_json)
         content = result_data['content'][0]['text']
-        
-        if tool_name == "system_listProcesses":
-            self.log_message(i18n.get_text("workflows.process_list_received"))
-            self.update_process_table(content)
-            
-            self.log_message(i18n.get_text("workflows.sending_to_llm"))
-            analysis_task = "From the following JSON list of processes, identify the process (by name and PID) that uses the most CPU. Respond with only the name and PID."
-            self.run_task("llm_analyzeText", {"text": content, "task": analysis_task}, self.handle_manual_process_result)
 
+        # Step 1: Handle the result of the initial tool call
+        if workflow.result_handler:
+            workflow.result_handler(content)
+
+        # Step 2: If there's a follow-up LLM task, run it
+        if workflow.llm_follow_up_task and tool_name != "llm_analyzeText":
+            self.log_message(i18n.get_text("workflows.sending_to_llm"))
+            self.run_task("llm_analyzeText", {"text": content, "task": workflow.llm_follow_up_task}, lambda tool, res, w=workflow: self.handle_workflow_result(w, tool, res))
+        # Step 3: Handle the result of the LLM follow-up
         elif tool_name == "llm_analyzeText":
-            self.log_message(i18n.get_text("workflows.llm_analysis_received"))
-            self.log_message(i18n.get_text("workflows.llm_identified_process", content))
-            self.last_workflow_context = content
-            self.log_message(i18n.get_text("chat.context_set_msg"))
-            self.btn_analyze_processes.setEnabled(True)
+            self.handle_llm_result(tool_name, result_json, from_workflow=True)
+            self.finalize_workflow(content) # Finalize with the LLM response as context
+        # Step 4: No LLM follow-up, so the workflow is done
+        else:
+            self.finalize_workflow(content)
 
     def handle_auto_process_result(self, tool_name, result_json):
         # This handler only updates the table and does not trigger the LLM
-        if tool_name == "system_listProcesses":
-            self.log_message(i18n.get_text("workflows.auto_process_list_received"))
-            result_data = json.loads(result_json)
-            processes_list_json = result_data['content'][0]['text']
-            self.update_process_table(processes_list_json)
-
-    def handle_log_summary_result(self, tool_name, result_json):
-        self.raw_logs_tab.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
+        self.log_message(i18n.get_text("workflows.auto_process_list_received"))
         result_data = json.loads(result_json)
-        content = result_data['content'][0]['text']
+        processes_list_json = result_data['content'][0]['text']
+        self.update_process_table(processes_list_json)
 
-        if tool_name == "filesystem_readLogTail":
-            self.log_message(i18n.get_text("workflows.log_content_received"))
-            self.log_summary_tab.append(i18n.get_text("workflows.log_extract_header"))
-            self.log_summary_tab.append(content)
-            self.log_summary_tab.append(i18n.get_text("workflows.log_summary_separator"))
-
-            summarization_task = "Summarize the following log entries in one or two sentences, focusing on the most critical events."
-            self.run_task("llm_analyzeText", {"text": content, "task": summarization_task}, self.handle_log_summary_result)
-
-        elif tool_name == "llm_analyzeText":
-            self.log_message(i18n.get_text("workflows.llm_summary_received"))
-            self.log_summary_tab.append(i18n.get_text("workflows.ai_summary_header"))
-            self.log_summary_tab.append(content)
-            self.last_workflow_context = content
-            self.log_message(i18n.get_text("chat.context_set_msg"))
-            self.btn_summarize_log.setEnabled(True)
-
-    def handle_ai_chat_result(self, tool_name, result_json):
+    def handle_llm_result(self, tool_name: str, result_json: str, from_workflow: bool = False):
         self.raw_logs_tab.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
         result_data = json.loads(result_json)
         llm_response = result_data['content'][0]['text']
 
-        self.log_message(i18n.get_text("workflows.llm_response_received"))
-        self.ai_conversation_history.append({"role": "assistant", "content": llm_response})
-        self.ai_chat_tab.append_history(i18n.get_text("chat.ai_prefix", llm_response))
-        self.ai_chat_tab.set_buttons_enabled(True)
+        if from_workflow:
+            self.log_message(i18n.get_text("workflows.llm_analysis_received"))
+            # Display result in the appropriate tab
+            current_tab = self.tabs.currentWidget()
+            if isinstance(current_tab, BaseTextTab):
+                if current_tab == self.log_summary_tab:
+                    current_tab.append(f"\n--- {i18n.get_text('workflows.ai_summary_header')} ---\n{llm_response}")
+                else:
+                    current_tab.append(f"\n--- {i18n.get_text('workflows.ai_analysis_header')} ---\n{llm_response}")
+            else:
+                self.log_message(i18n.get_text("workflows.llm_result_display", llm_response))
+            self.last_workflow_context = llm_response
+            self.log_message(i18n.get_text("chat.context_set_msg"))
+        else: # From AI Chat tab
+            self.log_message(i18n.get_text("workflows.llm_response_received"))
+            self.ai_conversation_history.append({"role": "assistant", "content": llm_response})
+            self.ai_chat_tab.append_history(i18n.get_text("chat.ai_prefix", llm_response))
+            self.ai_chat_tab.set_buttons_enabled(True)
 
-    def handle_aide_check_result(self, tool_name, result_json):
-        self.raw_logs_tab.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
-        result_data = json.loads(result_json)
-        aide_report = result_data['content'][0]['text']
+    # --- Specific result handlers for initial tool calls ---
 
+    def handle_process_list_result(self, content: str):
+        self.log_message(i18n.get_text("workflows.process_list_received"))
+        self.update_process_table(content)
+
+    def handle_log_tail_result(self, content: str):
+        self.log_message(i18n.get_text("workflows.log_content_received"))
+        self.log_summary_tab.append(i18n.get_text("workflows.log_extract_header"))
+        self.log_summary_tab.append(content)
+        self.log_summary_tab.append(i18n.get_text("workflows.log_summary_separator"))
+
+    def handle_aide_check_result(self, content: str):
         self.log_message(i18n.get_text("workflows.aide_check_finished"))
         self.aide_report_tab.append("\n" + "="*20 + "\n")
-        self.aide_report_tab.append(aide_report)
-        self.btn_check_aide.setEnabled(True)
+        self.aide_report_tab.append(content)
 
-    def handle_list_services_result(self, tool_name, result_json):
-        self.raw_logs_tab.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
-        result_data = json.loads(result_json)
-        services_list_json = result_data['content'][0]['text']
-        
+    def handle_list_services_result(self, content: str):
         self.log_message(i18n.get_text("workflows.services_list_received"))
-        self.update_services_table(services_list_json)
-        
-        self.last_workflow_context = services_list_json
-        self.log_message(i18n.get_text("chat.context_set_msg"))
-        self.btn_list_services.setEnabled(True)
+        self.update_services_table(content)
 
-    def handle_list_docker_result(self, tool_name, result_json):
-        self.raw_logs_tab.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
-        result_data = json.loads(result_json)
-        docker_list_json = result_data['content'][0]['text']
-        
+    def handle_list_docker_result(self, content: str):
         self.log_message(i18n.get_text("workflows.docker_list_received"))
-        self.update_docker_table(docker_list_json)
-        
-        self.last_workflow_context = docker_list_json
-        self.log_message(i18n.get_text("chat.context_set_msg"))
-        self.btn_list_docker.setEnabled(True)
+        self.update_docker_table(content)
 
     def handle_docker_action_result(self, tool_name, result_json):
         result_data = json.loads(result_json)
         result_text = result_data['content'][0]['text']
         self.log_message(result_text)
         # Refresh the list after the action
-        self.run_list_docker_workflow()
+        self.run_workflow(self.workflows["list_docker"])
 
-    def handle_verify_audit_result(self, tool_name, result_json):
-        self.raw_logs_tab.append(f"--- Résultat brut pour {tool_name} ---\n{result_json}")
-        result_data = json.loads(result_json)
-        verification_result_str = result_data['content'][0]['text']
-        
+    def handle_verify_audit_result(self, content: str):
         try:
-            log_entries = json.loads(verification_result_str)
+            log_entries = json.loads(content)
             self.log_message(i18n.get_text("workflows.verify_audit_success", len(log_entries)))
             self.audit_log_tab.update_table(log_entries)
         except json.JSONDecodeError:
             self.log_message(i18n.get_text("workflows.verify_audit_failed"))
-            self.audit_log_tab.show_error(verification_result_str)
+            self.audit_log_tab.show_error(content)
         
-        self.btn_verify_audit.setEnabled(True)
+        # This workflow doesn't set context, so we just re-enable buttons.
 
     def update_docker_table(self, containers_json_str):
         try:
@@ -477,12 +489,7 @@ class MainWindow(QMainWindow):
 
     def display_error(self, error_message):
         self.log_message(i18n.get_text("messages.task_failed", error_message))
-        self.btn_analyze_processes.setEnabled(True)
-        self.btn_summarize_log.setEnabled(True)
-        self.btn_check_aide.setEnabled(True)
-        self.btn_list_services.setEnabled(True)
-        self.btn_list_docker.setEnabled(True)
-        self.btn_verify_audit.setEnabled(True)
+        self.set_workflow_buttons_enabled(True)
         self.ai_chat_tab.set_buttons_enabled(True)
         # Also stop the timer on error to avoid repeated failures
         if self.process_refresh_timer.isActive():

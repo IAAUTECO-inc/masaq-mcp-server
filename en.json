@@ -57,7 +57,7 @@
         "task_failed": "ERROR: Task failed: {0}"
     },
     "workflows": {
-        "manual_process_analysis_start": "Starting 'Analyze Processes' workflow...",
+        "analyze_processes_start": "Starting 'Analyze Processes' workflow...",
         "auto_process_refresh_start": "Auto-refreshing processes...",
         "log_summary_start": "Starting 'Log Summary' workflow for {0}...",
         "aide_check_start": "Starting AIDE integrity check...",
@@ -76,12 +76,13 @@
         "services_list_received": "Services list received. Updating table...",
         "docker_list_received": "Docker container list received. Updating table...",
         "llm_analysis_received": "LLM analysis received.",
-        "llm_identified_process": "AI identified the most resource-intensive process: {0}",
+        "llm_result_display": "AI Result: {0}",
         "auto_process_list_received": "Process list (auto) received.",
         "log_content_received": "Log content retrieved. Sending to LLM for summary...",
         "log_extract_header": "--- Log Extract ---\n",
         "log_summary_separator": "\n====================\n",
         "ai_summary_header": "--- AI Summary ---\n",
+        "ai_analysis_header": "--- AI Analysis ---\n",
         "llm_summary_received": "LLM summary received.",
         "llm_response_received": "AI response received.",
         "decode_process_list_error": "Could not decode the process list.",
