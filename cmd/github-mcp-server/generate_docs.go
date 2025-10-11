@@ -8,9 +8,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	
-	"github.com/github/github-mcp-server/pkg/system"
+
 	"github.com/github/github-mcp-server/pkg/raw"
+	"github.com/github/github-mcp-server/pkg/system"
 	"github.com/github/github-mcp-server/pkg/toolsets"
 	"github.com/github/github-mcp-server/pkg/translations"
 	gogithub "github.com/google/go-github/v74/github"
@@ -176,6 +176,8 @@ func formatToolsetName(name string) string {
 		return "Code Security"
 	case "secret_protection":
 		return "Secret Protection"
+	case "kestra":
+		return "Kestra"
 	case "orgs":
 		return "Organizations"
 	default:

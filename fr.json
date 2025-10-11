@@ -10,6 +10,7 @@
         "list_services_btn": "Lister les services systemd",
         "list_docker_btn": "Lister les conteneurs Docker",
         "verify_audit_btn": "Vérifier les Logs d'Audit",
+        "list_kestra_btn": "Gérer les flux Kestra",
         "start_auto_refresh_btn": "Démarrer l'auto-refresh",
         "stop_auto_refresh_btn": "Arrêter l'auto-refresh"
     },
@@ -20,6 +21,7 @@
         "services": "Services Systemd",
         "docker_containers": "Conteneurs Docker",
         "audit_log": "Logs d'Audit",
+        "kestra_flows": "Flux Kestra",
         "ai_chat": "Chat avec l'IA",
         "raw_logs": "Logs & Résultats Bruts"
     },
@@ -66,6 +68,7 @@
         "docker_start_start": "Tentative de démarrage du conteneur {0}...",
         "docker_stop_start": "Tentative d'arrêt du conteneur {0}...",
         "docker_restart_start": "Tentative de redémarrage du conteneur {0}...",
+        "list_kestra_start": "Lancement du workflow 'Lister les flux Kestra'...",
         "verify_audit_start": "Lancement de la vérification d'intégrité des logs d'audit...",
         "verify_audit_success": "Vérification des logs d'audit réussie. {0} enregistrements chargés.",
         "verify_audit_failed": "Échec de la vérification des logs d'audit.",
@@ -75,6 +78,7 @@
         "sending_to_llm": "Envoi de la liste au LLM pour analyse...",
         "services_list_received": "Liste des services reçue. Mise à jour du tableau...",
         "docker_list_received": "Liste des conteneurs Docker reçue. Mise à jour du tableau...",
+        "kestra_list_received": "Liste des flux Kestra reçue. Mise à jour de l'onglet...",
         "llm_analysis_received": "Analyse du LLM reçue.",
         "llm_result_display": "Résultat de l'IA : {0}",
         "auto_process_list_received": "Liste des processus (auto) reçue.",

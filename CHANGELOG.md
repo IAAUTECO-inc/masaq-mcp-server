@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - YYYY-MM-DD
+
+### Added
+- **Orchestration**:
+  - Added a new `kestra` toolset to interact with the Kestra orchestration platform. This allows AI agents to list, trigger, and manage Kestra flows.
+  - The Python client has been updated with a dedicated "Kestra" tab and workflow.
+- **Documentation**:
+  - Added a use case for orchestrating complex security tasks using Kestra.
+
 ## [1.0.0] - 2024-05-21
 
 ### Added

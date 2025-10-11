@@ -9,7 +9,7 @@ This project is a fork of `github/github-mcp-server`, repurposed to provide AI a
 - **Security by Design**: Provide a secure gateway for AI actions on a system, with strong authentication, Role-Based Access Control (RBAC), and comprehensive audit logging.
 - **UNIX Compatibility**: Ensure native operation on Linux and BSD systems by using OS-specific security mechanisms.
 - **Autonomy**: Operate without an internet connection, relying on local resources (including small LLMs for command analysis).
-- **Extensibility**: Allow for the easy addition of new tools to interact with system services (e.g., PostgreSQL, systemd services, etc.).
+- **Extensibility**: Allow for the easy addition of new tools to interact with system services (e.g., PostgreSQL, systemd services, Kestra, etc.).
 
 ## Use Cases
 
@@ -40,6 +40,21 @@ A system administrator wants to automate the restart of a Docker container that 
 5.  After confirmation, the script calls the `docker.restart_container` tool with the container ID. The MCP server, after RBAC validation, executes the action.
 
 ### Request Sequence Diagram
+### 3. Orchestration of Complex Security Workflows with Kestra
+
+An administrator wants to automate a sequence of security checks and conditional actions using an orchestration platform like Kestra.
+
+**Administrator's prompt to the AI:**
+> "Create a Kestra flow that runs an AIDE integrity check every night. If changes are detected, the flow should automatically archive the AIDE report, restart the web server container for security, and then notify the SOC team by creating a high-priority ticket."
+
+**Execution Flow:**
+1. The AI, using the `kestra` toolset, composes a new workflow definition.
+2. The definition chains multiple tools from the Masaq MCP Server: `security.checkAideIntegrity`, `filesystem.readFile`, `docker.restartContainer`, and a hypothetical `ticketing.createTicket`.
+3. The AI sends this definition to the Kestra server via the `kestra.createFlow` tool.
+4. The Kestra orchestrator now independently executes this security workflow every night, using the Masaq MCP server as its secure execution agent for system-level actions.
+5. Each action performed by the server on behalf of Kestra is authenticated, authorized via RBAC, and logged in the audit trail.
+
+### Server Interaction Diagram
 
 This diagram illustrates how the server acts as a trusted intermediary, applying security policies before executing an action on the system.
 

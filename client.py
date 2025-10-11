@@ -80,6 +80,7 @@ class MainWindow(QMainWindow):
         self.btn_list_services = QPushButton(i18n.get_text("controls.list_services_btn"))
         self.btn_list_docker = QPushButton(i18n.get_text("controls.list_docker_btn"))
         self.btn_verify_audit = QPushButton(i18n.get_text("controls.verify_audit_btn"))
+        self.btn_list_kestra = QPushButton(i18n.get_text("controls.list_kestra_btn"))
         self.btn_toggle_auto_refresh = QPushButton(i18n.get_text("controls.start_auto_refresh_btn")) # This one is special, not a standard workflow
         self.btn_toggle_auto_refresh.setCheckable(True)
         control_layout.addWidget(self.workflows_label)
@@ -89,10 +90,11 @@ class MainWindow(QMainWindow):
         control_layout.addWidget(self.btn_list_services)
         control_layout.addWidget(self.btn_list_docker)
         control_layout.addWidget(self.btn_verify_audit)
+        control_layout.addWidget(self.btn_list_kestra)
         control_layout.addStretch()
         control_layout.addWidget(self.btn_toggle_auto_refresh)
 
-        self.workflow_buttons = [self.btn_analyze_processes, self.btn_summarize_log, self.btn_check_aide, self.btn_list_services, self.btn_list_docker, self.btn_verify_audit]
+        self.workflow_buttons = [self.btn_analyze_processes, self.btn_summarize_log, self.btn_check_aide, self.btn_list_services, self.btn_list_docker, self.btn_verify_audit, self.btn_list_kestra]
         
         # --- Zone d'affichage (onglets) ---
         self.tabs = QTabWidget()
@@ -104,6 +106,7 @@ class MainWindow(QMainWindow):
         self.services_tab = ServicesTab()
         self.docker_tab = DockerTab()
         self.audit_log_tab = AuditLogTab()
+        self.kestra_tab = BaseTextTab() # Pour l'instant, un simple onglet texte
         self.ai_chat_tab = AiChatTab()
         self.raw_logs_tab = BaseTextTab(font_family="Courier")
 
@@ -114,6 +117,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.services_tab, i18n.get_text("tabs.services"))
         self.tabs.addTab(self.docker_tab, i18n.get_text("tabs.docker_containers"))
         self.tabs.addTab(self.audit_log_tab, i18n.get_text("tabs.audit_log"))
+        self.tabs.addTab(self.kestra_tab, i18n.get_text("tabs.kestra_flows"))
         self.tabs.addTab(self.ai_chat_tab, i18n.get_text("tabs.ai_chat"))
         self.tabs.addTab(self.raw_logs_tab, i18n.get_text("tabs.raw_logs"))
 
@@ -193,6 +197,13 @@ class MainWindow(QMainWindow):
                 initial_tool="audit_getAndVerifyLog",
                 result_handler=self.handle_verify_audit_result
             ),
+            "list_kestra": Workflow(
+                name="list_kestra",
+                button=self.btn_list_kestra,
+                target_tab=self.kestra_tab,
+                initial_tool="kestra_listFlows",
+                result_handler=self.handle_list_kestra_result
+            ),
         }
 
     def connect_signals(self):
@@ -260,8 +271,8 @@ class MainWindow(QMainWindow):
         self.log_message(i18n.get_text(f"workflows.{workflow.name}_start", *([file_path] if 'file_path' in locals() else [])))
         self.set_workflow_buttons_enabled(False)
         self.tabs.setCurrentWidget(workflow.target_tab)
-        
-        if workflow.target_tab in [self.log_summary_tab, self.aide_report_tab]:
+
+        if workflow.target_tab in [self.log_summary_tab, self.aide_report_tab, self.kestra_tab]:
             workflow.target_tab.clear()
         
         if workflow.name == "check_aide":
@@ -430,6 +441,10 @@ class MainWindow(QMainWindow):
     def handle_list_docker_result(self, content: str):
         self.log_message(i18n.get_text("workflows.docker_list_received"))
         self.update_docker_table(content)
+
+    def handle_list_kestra_result(self, content: str):
+        self.log_message(i18n.get_text("workflows.kestra_list_received"))
+        self.kestra_tab.append(content)
 
     def handle_docker_action_result(self, tool_name, result_json):
         result_data = json.loads(result_json)
