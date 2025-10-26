@@ -18,7 +18,7 @@ var execCommand = exec.Command
 func CheckAideIntegrity(th *server.ToolHandler) (mcp.Tool, mcp.ToolHandler) {
 	t, _ := translations.TranslationHelper()
 	return mcp.Tool{
-			Name:        "security_checkAideIntegrity",
+			Name:        "security_aideCheck",
 			Description: t("TOOL_CHECK_AIDE_INTEGRITY_DESCRIPTION", "Runs an AIDE (Advanced Intrusion Detection Environment) integrity check. Requires AIDE to be installed and initialized. May require root privileges."),
 			InputSchema: jsonschema.Reflect(&mcp.EmptyInput{}),
 		},

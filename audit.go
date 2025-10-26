@@ -1,7 +1,7 @@
 package audit
 
 import (
-	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,14 +17,14 @@ const DefaultLogFile = "audit.log"
 
 // Event represents a single, auditable action in the system.
 type Event struct {
-	Timestamp    time.Time   `json:"timestamp"`
-	Role         string      `json:"role"`
-	ToolName     string      `json:"toolName"`
-	Arguments    any         `json:"arguments"`
-	Status       string      `json:"status"` // "SUCCESS" or "FAILURE"
-	Result       string      `json:"result"` // Can be output or error message
-	Hash         string      `json:"hash"`
-	PreviousHash string      `json:"previousHash"`
+	Timestamp    time.Time `json:"timestamp"`
+	Role         string    `json:"role"`
+	ToolName     string    `json:"toolName"`
+	Arguments    any       `json:"arguments"`
+	Status       string    `json:"status"` // "SUCCESS" or "FAILURE"
+	Result       string    `json:"result"` // Can be output or error message
+	Hash         string    `json:"hash"`
+	PreviousHash string    `json:"previousHash"`
 }
 
 // Logger handles writing tamper-evident audit logs.
@@ -131,25 +131,46 @@ func (e *Event) calculateHash() (string, error) {
 }
 
 // readLastLine finds the last valid line in the log file.
+// This implementation is optimized to read from the end of the file,
+// avoiding reading the entire file into memory.
 func (l *Logger) readLastLine() (string, error) {
-	// Rewind to start to read the whole file to find the last valid line
-	if _, err := l.file.Seek(0, 0); err != nil {
+	fi, err := l.file.Stat()
+	if err != nil {
 		return "", err
 	}
 
-	var lastLine string
-	scanner := bufio.NewScanner(l.file)
-	for scanner.Scan() {
-		lastLine = scanner.Text()
+	fileSize := fi.Size()
+	if fileSize == 0 {
+		return "", io.EOF // File is empty
 	}
 
-	if err := scanner.Err(); err != nil {
+	// Read a chunk from the end of the file. 4096 bytes should be enough for several log lines.
+	const chunkSize = 4096
+	readSize := chunkSize
+	if fileSize < chunkSize {
+		readSize = int(fileSize)
+	}
+
+	buf := make([]byte, readSize)
+	_, err = l.file.ReadAt(buf, fileSize-int64(readSize))
+	if err != nil && err != io.EOF {
 		return "", err
 	}
 
-	if lastLine == "" {
-		return "", io.EOF
+	// Find the last non-empty line in the buffer
+	lines := bytes.Split(bytes.TrimRight(buf, "\n"), []byte("\n"))
+	if len(lines) > 0 {
+		lastLine := string(lines[len(lines)-1])
+		// If we read a partial chunk from the end, the first line might be incomplete.
+		// But the last full line will be correct.
+		if lastLine != "" {
+			return lastLine, nil
+		}
+		// If the very last line was empty, try the one before it.
+		if len(lines) > 1 {
+			return string(lines[len(lines)-2]), nil
+		}
 	}
 
-	return lastLine, nil
+	return "", io.EOF // No valid line found
 }

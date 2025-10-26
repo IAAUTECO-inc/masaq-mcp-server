@@ -121,7 +121,7 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 
 	var currentRole string // This holds the role for the current session. Acceptable for stdio server.
 
-	authHook := func(_ context.Context, _ any, message *mcp.InitializeRequest) {
+	authHook := func(_ context.Context, _ any, message *mcp.InitializeRequest) error {
 		var clientToken string
 		if opts, ok := message.Params.InitializationOptions.(map[string]interface{}); ok {
 			if token, ok := opts["authToken"].(string); ok {
@@ -131,13 +131,14 @@ func NewMCPServer(cfg MCPServerConfig) (*server.MCPServer, error) {
 
 		role, ok := tokenRoleMap[clientToken]
 		if !ok {
-			// This is a critical security failure. We will panic to ensure the server process terminates immediately.
-			slog.Error("FATAL: Client authentication failed. Invalid token.")
-			panic("FATAL: Client authentication failed. Invalid token.")
+			// This is a critical security failure. Return an error to terminate initialization.
+			slog.Error("Client authentication failed. Invalid or missing token.")
+			return fmt.Errorf("client authentication failed: invalid or missing token")
 		}
 
 		slog.Info("Client authenticated successfully.", "role", role)
 		currentRole = role
+		return nil
 	}
 
 	hooks := &server.Hooks{
