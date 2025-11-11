@@ -1,14 +1,16 @@
 # Masaq MCP Server
 
-A security-oriented MCP (Model Context Protocol) server, designed to run on UNIX (*BSD, macOS) and GNU/Linux systems.
+Un serveur MCP (Model Context Protocol) orienté sécurité, conçu pour fonctionner sur les systèmes UNIX (*BSD, macOS) et GNU/Linux. Il intègre désormais un **runtime d'inférence local** pour les Petits Modèles de Langage (SLM), permettant des opérations d'IA en environnement totalement déconnecté.
 
 This project is a fork of `github/github-mcp-server`, repurposed to provide AI agents with tools for introspection and action on the local system, within a secure framework adhering to Zero Trust and NIS2 principles. It is intended to operate autonomously (offline) and be controlled by native sandboxing mechanisms (AppArmor, Jails, pledge/unveil, etc.).
 
 ## Goals
 
 - **Security by Design**: Provide a secure gateway for AI actions on a system, with strong authentication, Role-Based Access Control (RBAC), and comprehensive audit logging.
+- **Enhanced Sandboxing**: Utilize Linux namespaces (PID, Mount, Network) and cgroups to provide strong, granular isolation for each executed tool and inference process, preventing lateral movement and limiting resource consumption.
 - **UNIX Compatibility**: Ensure native operation on Linux and BSD systems by using OS-specific security mechanisms.
-- **Autonomy**: Operate without an internet connection, relying on local resources (including small LLMs for command analysis).
+- **Autonomy & Offline AI**: Operate without an internet connection, relying on local resources. The integrated SLM runtime with dynamic quantization allows for efficient, local analysis and decision-making without external dependencies.
+- **Traceability**: Ensure full traceability of AI-driven actions, including logging embeddings metadata in the audit trail for compliance and analysis.
 - **Extensibility**: Allow for the easy addition of new tools to interact with system services (e.g., PostgreSQL, systemd services, Kestra, etc.).
 
 ## Use Cases

@@ -10,6 +10,10 @@
 # --- Configuration ---
 # Modify this variable to point to the absolute path
 # of your project's root directory.
+#
+# @{MODEL_STORAGE_PATH} should point to the directory where you store
+# your GGUF models for the local SLM.
+@{MODEL_STORAGE_PATH}=/path/to/your/models
 @{PROJECT_PATH}=/home/user/masaq-mcp-server
 
 profile masaq-mcp-server @{PROJECT_PATH}/masaq-mcp-server {
@@ -27,6 +31,9 @@ profile masaq-mcp-server @{PROJECT_PATH}/masaq-mcp-server {
 
   # Read/write access to the audit log file
   @{PROJECT_PATH}/audit.log rw,
+
+  # Read access to SLM model files
+  owner @{MODEL_STORAGE_PATH}/** r,
 
   # Allow execution of external commands required by the tools.
   # 'ix' allows inheriting the command's profile if it exists.

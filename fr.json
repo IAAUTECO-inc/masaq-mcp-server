@@ -5,6 +5,7 @@
     "controls": {
         "workflows_label": "Workflows disponibles :",
         "analyze_processes_btn": "Analyser les processus",
+        "analyze_local_slm_btn": "Analyse Locale (SLM)",
         "summarize_log_btn": "Résumer un fichier de log via IA",
         "check_aide_btn": "Vérifier l'intégrité (AIDE)",
         "list_services_btn": "Lister les services systemd",
@@ -60,6 +61,7 @@
     },
     "workflows": {
         "analyze_processes_start": "Démarrage du workflow 'Analyse des processus'...",
+        "analyze_local_slm_start": "Démarrage du workflow 'Analyse Locale (SLM)'...",
         "auto_process_refresh_start": "Auto-refresh des processus...",
         "log_summary_start": "Démarrage du workflow 'Résumé de log' pour {0}...",
         "aide_check_start": "Lancement de la vérification d'intégrité AIDE...",

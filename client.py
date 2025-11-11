@@ -75,6 +75,7 @@ class MainWindow(QMainWindow):
         control_layout = QHBoxLayout(control_widget)
         self.workflows_label = QLabel(i18n.get_text("controls.workflows_label"))
         self.btn_analyze_processes = QPushButton(i18n.get_text("controls.analyze_processes_btn"))
+        self.btn_analyze_local_slm = QPushButton(i18n.get_text("controls.analyze_local_slm_btn"))
         self.btn_summarize_log = QPushButton(i18n.get_text("controls.summarize_log_btn"))
         self.btn_check_aide = QPushButton(i18n.get_text("controls.check_aide_btn"))
         self.btn_list_services = QPushButton(i18n.get_text("controls.list_services_btn"))
@@ -85,6 +86,7 @@ class MainWindow(QMainWindow):
         self.btn_toggle_auto_refresh.setCheckable(True)
         control_layout.addWidget(self.workflows_label)
         control_layout.addWidget(self.btn_analyze_processes)
+        control_layout.addWidget(self.btn_analyze_local_slm)
         control_layout.addWidget(self.btn_summarize_log)
         control_layout.addWidget(self.btn_check_aide)
         control_layout.addWidget(self.btn_list_services)
@@ -94,7 +96,7 @@ class MainWindow(QMainWindow):
         control_layout.addStretch()
         control_layout.addWidget(self.btn_toggle_auto_refresh)
 
-        self.workflow_buttons = [self.btn_analyze_processes, self.btn_summarize_log, self.btn_check_aide, self.btn_list_services, self.btn_list_docker, self.btn_verify_audit, self.btn_list_kestra]
+        self.workflow_buttons = [self.btn_analyze_processes, self.btn_analyze_local_slm, self.btn_summarize_log, self.btn_check_aide, self.btn_list_services, self.btn_list_docker, self.btn_verify_audit, self.btn_list_kestra]
         
         # --- Zone d'affichage (onglets) ---
         self.tabs = QTabWidget()
@@ -157,6 +159,15 @@ class MainWindow(QMainWindow):
                 initial_tool="system_listProcesses",
                 result_handler=self.handle_process_list_result,
                 llm_follow_up_task="From the following JSON list of processes, identify the process (by name and PID) that uses the most CPU. Respond with only the name and PID."
+            ),
+            "analyze_local_slm": Workflow(
+                name="analyze_local_slm",
+                button=self.btn_analyze_local_slm,
+                target_tab=self.ai_chat_tab,
+                initial_tool="llm_local_analyzeText",
+                result_handler=self.handle_llm_result_from_workflow,
+                requires_file_dialog=False, # Could be changed to ask for context
+                llm_follow_up_task=None # The initial tool is already the LLM
             ),
             "summarize_log": Workflow(
                 name="summarize_log",
@@ -269,7 +280,13 @@ class MainWindow(QMainWindow):
                 args.update({"path": file_path, "lines": 50})
 
         self.log_message(i18n.get_text(f"workflows.{workflow.name}_start", *([file_path] if 'file_path' in locals() else [])))
-        self.set_workflow_buttons_enabled(False)
+        
+        # For local SLM, we don't want to disable other buttons as it's a direct chat-like interaction
+        if workflow.name != "analyze_local_slm":
+            self.set_workflow_buttons_enabled(False)
+        else: # Special handling for local SLM to ask for a prompt
+            self.ai_chat_tab.ask_for_prompt("Veuillez entrer votre question pour le SLM local :")
+
         self.tabs.setCurrentWidget(workflow.target_tab)
 
         if workflow.target_tab in [self.log_summary_tab, self.aide_report_tab, self.kestra_tab]:
@@ -412,12 +429,20 @@ class MainWindow(QMainWindow):
             self.last_workflow_context = llm_response
             self.log_message(i18n.get_text("chat.context_set_msg"))
         else: # From AI Chat tab
+            # If the response is from the local SLM workflow, we might want to handle it differently
+            if tool_name == "llm_local_analyzeText":
+                self.finalize_workflow(llm_response)
+
             self.log_message(i18n.get_text("workflows.llm_response_received"))
             self.ai_conversation_history.append({"role": "assistant", "content": llm_response})
             self.ai_chat_tab.append_history(i18n.get_text("chat.ai_prefix", llm_response))
             self.ai_chat_tab.set_buttons_enabled(True)
 
     # --- Specific result handlers for initial tool calls ---
+
+    def handle_llm_result_from_workflow(self, content: str):
+        self.log_message(i18n.get_text("workflows.llm_response_received"))
+        self.ai_chat_tab.append_history(i18n.get_text("chat.ai_prefix", content))
 
     def handle_process_list_result(self, content: str):
         self.log_message(i18n.get_text("workflows.process_list_received"))
